@@ -1125,7 +1125,7 @@ const es = {
   "jira.scopedToken": "Token con ámbito (vía api.atlassian.com)",
   "jira.tokenType": "Tipo de token",
   "jira.standardToken": "Token API estándar",
-  "jira.scopedTokenHelp": "Recomendado: selecciona los permisos de lectura, creación, actualización y archivos adjuntos. El ID de nube se detecta automáticamente.",
+  "jira.scopedTokenHelp": "Recomendado: selecciona los permisos de Jira para lectura, creación, actualización y archivos adjuntos. El ID de nube se detecta automáticamente.",
   "jira.standardTokenHelp": "Tu organización debe permitir tokens sin ámbito.",
   "jira.cloudId.error": "No se pudo determinar el ID de nube de Jira. Revisa la URL del espacio de trabajo.",
   "jira.workspaceUrlPlaceholder": "https://your-workspace.atlassian.net",
