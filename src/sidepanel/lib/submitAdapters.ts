@@ -85,6 +85,7 @@ export function jiraSubmitArgs(input: SubmitBase & {
     priorityId: fields.priorityId,
     parentKey: fields.parentKey,
     sprintId: fields.sprintId,
+    extraFields: fields.jiraExtraFields,
     relates: fields.relates,
     cc: fields.cc,
   };

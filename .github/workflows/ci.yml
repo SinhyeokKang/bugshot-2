@@ -74,7 +74,7 @@ jobs:
         run: node scripts/check-prearm-chunk.mjs dist
 
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # ubuntu-latest(26.04)에서 Playwright chromium 설치가 미지원이라 고정
     # 샤드당 테스트 ~3분 + 셋업 ~2분. 걸리면 hard kill이라 후속 artifact 업로드가
     # 안 돌 수 있으니 넉넉히 잡는다.
     timeout-minutes: 30

@@ -74,6 +74,7 @@ function defaultRoutes(req: { type: string; projectKey?: string }) {
   if (req.type === "jira.listSprints")
     return Promise.resolve({ sprints: [], multiBoard: false });
   if (req.type === "jira.getSprint") return Promise.resolve(null);
+  if (req.type === "jira.getRequiredFields") return Promise.resolve({ fields: [], unsupported: [] });
   return Promise.resolve([]);
 }
 

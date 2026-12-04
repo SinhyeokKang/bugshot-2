@@ -20,6 +20,7 @@ const BG_REQUEST_TYPE_MAP: Record<BgRequest["type"], true> = {
   "jira.transitionIssue": true,
   "jira.searchEpics": true,
   "jira.sprintFieldMeta": true,
+  "jira.getRequiredFields": true,
   "jira.listSprints": true,
   "jira.getSprint": true,
   "jira.createIssue": true,
