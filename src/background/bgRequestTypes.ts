@@ -10,6 +10,7 @@ const BG_REQUEST_TYPE_MAP: Record<BgRequest["type"], true> = {
   "oauth.start": true,
   "oauth.available": true,
   "jira.myself": true,
+  "jira.resolveCloudId": true,
   "jira.listProjects": true,
   "jira.listIssueTypes": true,
   "jira.listPriorities": true,

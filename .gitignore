@@ -8,6 +8,7 @@ dist-*
 !.env.example
 # CI e2e 빌드용 더미 값 — 실 크레덴셜 아님(워크플로가 .env.local로 복사해 쓴다).
 !.env.ci
+!.env.internal.example
 .vite
 *.tsbuildinfo
 # pnpm 저장소 — npm lockfile이 tracked로 남으면 보안 스캐너가 그걸 진실로 읽어

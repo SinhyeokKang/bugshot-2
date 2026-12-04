@@ -66,7 +66,39 @@ function authHeader(auth: JiraAuth): string {
   return `Bearer ${auth.accessToken}`;
 }
 
+// Atlassian Cloud ID는 UUID다. 경로에 그대로 박히므로 형태가 아니면 거부한다(경로 주입 방지).
+const CLOUD_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseTenantCloudId(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  const id = (body as { cloudId?: unknown }).cloudId;
+  if (typeof id !== "string") return null;
+  const trimmed = id.trim();
+  return CLOUD_ID_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+// 워크스페이스 URL에서 Cloud ID를 얻는다. 인증 헤더 없이 호출하므로 자격증명은 나가지 않는다.
+export async function resolveCloudId(baseUrl: string): Promise<string> {
+  const base = assertCredentialSafeBase(normalizeBaseUrl(baseUrl), "jira.workspaceUrl");
+  const res = await fetch(`${base}/_edge/tenant_info`, {
+    method: "GET",
+    credentials: "omit",
+    redirect: "error",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new JiraError(res.status, messageForJiraStatus(res.status));
+  const cloudId = parseTenantCloudId(await res.json().catch(() => null));
+  if (!cloudId) throw new Error(t("jira.cloudId.error"));
+  return cloudId;
+}
+
 function resolveUrl(auth: JiraAuth, path: string): string {
+  if (auth.kind === "apiKey" && auth.tokenType === "scoped") {
+    if (!auth.cloudId || !CLOUD_ID_PATTERN.test(auth.cloudId)) {
+      throw new Error("Jira Cloud ID is missing or invalid");
+    }
+    return `https://api.atlassian.com/ex/jira/${auth.cloudId}${path}`;
+  }
   if (auth.kind === "apiKey") {
     // baseUrl은 사용자가 자유 입력한다. Basic 헤더가 실려 나가므로 평문 http를 여기서 끊는다
     // — 폼 가드는 안내용이고, 저장된 설정으로 도는 요청은 이 관문만 지난다.

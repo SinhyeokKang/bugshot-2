@@ -98,6 +98,7 @@ export type BgRequest =
   | { type: "oauth.start" }
   | { type: "oauth.available" }
   | { type: "jira.myself"; config: JiraConfigPayload; context?: "candidate" }
+  | { type: "jira.resolveCloudId"; baseUrl: string }
   | { type: "jira.listProjects"; query?: string }
   | { type: "jira.listIssueTypes"; projectKey: string }
   | { type: "jira.listPriorities" }
