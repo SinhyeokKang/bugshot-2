@@ -30,7 +30,9 @@ Below those eight sits **Custom Webhook**, on its own line under a divider. It i
 | Slack | OAuth only | — (no token entry) | — |
 | [Custom Webhook](custom-webhook.md) | Enter the address yourself | The receiving address (**https only** — an internal network or localhost may use http), secret (optional) | — (a server you built) |
 
-## Jira without OAuth (internal builds)
+## Jira authentication (internal builds)
+
+The default internal profile needs only individual API tokens. For an explicitly configured local direct OAuth proof of concept, the existing method chooser also offers OAuth 2.0. See the security warning and setup steps in the internal guide before enabling this mode.
 
 Use the [internal Jira setup guide](../../../docs/INTERNAL-JIRA.md) to build and distribute the extension without a proxy. In the Jira connection form select Scoped token (recommended) or Standard API token if allowed by your organization. Scoped tokens use the Atlassian API gateway; the extension resolves the Cloud ID without sending credentials. Every user supplies their own token. A locked site and default project may be preconfigured at build time. If Jira rejects a stored token, reconnect with a replacement token; do not delete the draft just to reconnect.
 

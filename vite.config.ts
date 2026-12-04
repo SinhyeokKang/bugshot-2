@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
     throw new Error("Direct Jira OAuth requires VITE_ATLASSIAN_CLIENT_ID and ATLASSIAN_CLIENT_SECRET");
   }
   const isStoreBuild = process.env.BUGSHOT_STORE_BUILD === "1";
+  if (directOAuth && isStoreBuild) throw new Error("Direct Jira OAuth must not be built for the public store");
   const isE2eBuild = process.env.BUGSHOT_E2E_BUILD === "1";
   // PostHog 키도 store 빌드에서만 PROD 값을 승격 → dev/일반/e2e는 빈 값으로 전송 no-op.
   const posthogKey = isInternalBuild ? "" : isStoreBuild

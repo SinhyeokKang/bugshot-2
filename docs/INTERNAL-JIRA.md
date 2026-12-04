@@ -1,4 +1,4 @@
-# Internal Jira-only authentication build
+# Internal Jira authentication build
 
 This profile is for Jira Cloud teams that are allowed to install unpacked Chrome extensions and create individual API tokens. No OAuth application, OAuth proxy, server, shared token or database is needed. It does not override organization policy.
 
@@ -27,7 +27,7 @@ pnpm build:internal
 (cd dist && zip -r ../bugshot-internal.zip .)
 ```
 
-This mode forces Jira API-token authentication, clears the Jira OAuth client ID and shared proxy URL, and disables PostHog analytics. Proxy-dependent OAuth methods are therefore unavailable in this mode; normal builds are unchanged. Process environment variables have Vite's normal precedence for site/project defaults. Do not put any user's token into environment files.
+The default API-token-only profile clears the Jira OAuth client ID and shared proxy URL and disables PostHog analytics. Normal builds are unchanged. An explicit dual-auth profile is available below for local OAuth proof-of-concept testing. Process environment variables have Vite's normal precedence for site/project defaults. Do not put any user's token into environment files.
 
 Extract the ZIP, open `chrome://extensions`, enable Developer mode if allowed, and choose Load unpacked with the extracted directory. Update by replacing the files in the same directory and pressing Reload. Internal builds have a distinct, stable manifest public key. The first switch from an older/original build creates a separate extension storage namespace: users must reconnect, and existing drafts/settings do not migrate automatically. Keep the old extension until its local drafts have been safely exported or submitted. Do not change the key between internal releases.
 
@@ -41,6 +41,29 @@ Extract the ZIP, open `chrome://extensions`, enable Developer mode if allowed, a
 6. Select a project and issue type if not already configured. For a smoke test create a disposable issue and verify that its screenshot/video/log attachment opens in Jira.
 
 The user's Jira permissions still apply: Browse Projects, Create Issues, Create Attachments, Edit Issues and, where used, Assign Issues and Link Issues. A 403 or a scoped endpoint's 401 can indicate insufficient scope or project access, not token expiration. If the profile also rejects the stored token, reconnect with a replacement token; the original issue/draft recovery flow remains available. Disconnect removes the locally saved credential but does not revoke it at Atlassian; revoke it separately if needed.
+
+## Optional: OAuth 2.0 + API token (direct, local PoC)
+
+**Security warning:** Jira Cloud 3LO requires a client secret during token exchange and refresh. Direct mode embeds that secret in the extension bundle. Anyone with the built files can extract it. Do not distribute this build or use a production/company-wide OAuth secret without explicit organizational approval. Prefer the proxy transport when distributing OAuth builds.
+
+1. Create an OAuth 2.0 (3LO) integration at the [Atlassian developer console](https://developer.atlassian.com/console/myapps/).
+2. In its Jira API permissions configure the scopes requested by BugShot: `read:jira-user`, `read:jira-work`, `write:jira-work`, `read:board-scope:jira-software`, `read:project:jira`, `read:sprint:jira-software`. BugShot also requests `offline_access` for refresh tokens.
+3. Build the internal extension and load it unpacked. Obtain its actual ID from `chrome://extensions` and set the callback URL to `https://<extension-id>.chromiumapp.org/` in the developer console. No callback server or DNS is needed.
+4. For another user to authorize, enable sharing of the integration if allowed by your organization. User consent and Jira project permissions still apply.
+
+Set these values in the **gitignored** `.env.internal.local` (keep the site/project configuration above):
+
+```dotenv
+VITE_JIRA_AUTH_MODE=auto
+VITE_JIRA_OAUTH_TRANSPORT=direct
+VITE_ATLASSIAN_CLIENT_ID=YOUR_CLIENT_ID
+ATLASSIAN_CLIENT_SECRET=YOUR_CLIENT_SECRET
+VITE_OAUTH_PROXY_URL=
+```
+
+Use `ATLASSIAN_CLIENT_SECRET` (no VITE prefix). It is deliberately injected only into an explicit internal direct build. Build with `pnpm build:internal`, reload the extension, and select Jira → Connect. Choose OAuth to open Atlassian's account login/consent dialog, or API Token to use the existing manual credential flow. The background service worker exchanges the returned code and refresh token directly at `https://auth.atlassian.com/oauth/token`; the browser handles the callback. Missing direct credentials fail the build. There is no automatic fallback to another token endpoint after an OAuth error. If an existing OAuth session belongs to a different app/client ID, reconnect.
+
+To restore token-only behavior set `VITE_JIRA_AUTH_MODE=api-token`, clear `ATLASSIAN_CLIENT_SECRET`, rebuild and reload. For a proxy-backed internal OAuth build use `auto` + `proxy`, configure the client ID and proxy URL and leave the direct secret blank. The internal extension ID is identical across these modes. Other integrations retain their existing authentication logic, subject to proxy configuration. The public store build does not enable direct mode.
 
 ## Privacy and limitations
 

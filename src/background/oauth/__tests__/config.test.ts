@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
 vi.mock("@/i18n", () => ({
   t: (key: string) => key,
@@ -130,5 +130,25 @@ describe("OAUTH_CONFIG 테이블", () => {
     for (const p of ALL_PLATFORMS) {
       expect(OAUTH_CONFIG[p].needsProxy, p).toBe(p !== "linear" && p !== "gitlab");
     }
+  });
+});
+
+
+describe("Jira direct OAuth availability", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("requires explicit internal dual auth, direct transport, client ID and secret", () => {
+    vi.stubEnv("MODE", "internal");
+    vi.stubEnv("VITE_JIRA_AUTH_MODE", "auto");
+    vi.stubEnv("VITE_JIRA_OAUTH_TRANSPORT", "direct");
+    vi.stubEnv("VITE_ATLASSIAN_CLIENT_ID", "cid");
+    vi.stubEnv("VITE_OAUTH_PROXY_URL", "");
+    vi.stubEnv("VITE_ATLASSIAN_CLIENT_SECRET", "");
+    expect(isConfigured(OAUTH_CONFIG.jira)).toBe(false);
+    vi.stubEnv("VITE_ATLASSIAN_CLIENT_SECRET", "fake");
+    expect(isConfigured(OAUTH_CONFIG.jira)).toBe(true);
+    expect(() => assertConfigured(OAUTH_CONFIG.jira)).not.toThrow();
+    vi.stubEnv("VITE_JIRA_AUTH_MODE", "api-token");
+    expect(isConfigured(OAUTH_CONFIG.jira)).toBe(false);
+    expect(() => assertConfigured(OAUTH_CONFIG.jira)).toThrow(OAuthError);
   });
 });
