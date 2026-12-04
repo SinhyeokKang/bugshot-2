@@ -28,10 +28,11 @@ beforeAll(async () => {
       set: async (data: any) => { if (failWrite) throw Error("disk"); raw = structuredClone(data["bugshot-settings"]); },
     } },
     runtime: {
+      id: "test-extension",
       onInstalled: event(), onStartup: event(), onConnect: event(),
       onMessage: { addListener: (callback: typeof listener) => { listener = callback; } },
       sendMessage: (request: BgRequest, callback: (response: BgResponse) => void) => {
-        const keepAlive = listener(request, {}, (response) => {
+        const keepAlive = listener(request, { id: "test-extension", origin: "chrome-extension://test-extension" }, (response) => {
           const wire: BgResponse = JSON.parse(JSON.stringify(response));
           responses.push(wire);
           callback(wire);

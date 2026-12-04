@@ -1,3 +1,5 @@
+import { isInternalBuild } from "@/lib/jira-build-policy";
+import { isJiraMessage, isTrustedJiraSender } from "./jira-message-guard";
 import { t } from "@/i18n";
 import { initBgLocale } from "@/i18n/bg-init";
 import { PANEL_PORT_PREFIX, sessionKey } from "@/lib/session-keys";
@@ -12,6 +14,13 @@ import { shouldClearLogs } from "@/lib/navigation-clear";
 import type { BgInternalMessage } from "@/types/messages";
 import { activateTab, setupTabBindings, shouldPreserveSession, stopRecorders } from "./tab-bindings";
 
+// Restrict persistent credentials to trusted extension contexts in internal builds.
+// Keep standard builds unchanged until their broader content-script storage contract is migrated.
+const storageProtection = isInternalBuild()
+  ? chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
+  : Promise.resolve();
+// Attach a rejection handler immediately; Jira requests still fail closed below.
+void storageProtection.catch(() => {});
 initBgLocale();
 void pruneOrphanPendingLogsOncePerSession();
 
@@ -180,7 +189,12 @@ chrome.webNavigation.onCommitted.addListener((details) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || !BG_REQUEST_TYPES.has(message.type)) return false;
 
-  handleMessage(message, sender)
+  if (isJiraMessage(message.type) && !isTrustedJiraSender(sender, chrome.runtime.id)) {
+    sendResponse({ ok: false, error: "Jira request requires a trusted extension context" });
+    return false;
+  }
+  (isJiraMessage(message.type) ? storageProtection : Promise.resolve())
+    .then(() => handleMessage(message, sender))
     .then((result) => sendResponse({ ok: true, result }))
     .catch((error: unknown) => {
       // 플랫폼 에러 8종은 satisfies로 컴파일 강제되는 테이블 한 곳에서 판정한다.
