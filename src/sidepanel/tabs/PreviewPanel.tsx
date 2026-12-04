@@ -21,7 +21,7 @@ import { IssuePreviewView } from "@/sidepanel/components/IssuePreviewView";
 import { AttachmentList } from "@/sidepanel/components/AttachmentList";
 import { downloadAttachment } from "@/sidepanel/lib/downloadAttachment";
 import { downloadImageDataUrl, downloadVideoBlob } from "@/sidepanel/lib/downloadCapture";
-import { downloadEditorLogsHtml } from "@/sidepanel/lib/buildEditorCapture";
+import { downloadEditorBundleZip, downloadEditorLogsHtml } from "@/sidepanel/lib/buildEditorCapture";
 import { LogAttachmentCards } from "@/sidepanel/components/LogAttachmentCards";
 import { LogPreviewDialog } from "@/sidepanel/components/LogPreviewDialog";
 import {
@@ -457,6 +457,14 @@ export function PreviewPanel() {
               onClick={() => backToDraft()}
             >
               {t("common.back")}
+            </Button>
+            <Button
+              variant="outline"
+              data-testid="download-bundle-zip"
+              onClick={() => void downloadEditorBundleZip()}
+            >
+              <Download />
+              {t("preview.downloadZip")}
             </Button>
             <IssueCreateModal />
           </div>

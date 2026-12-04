@@ -162,6 +162,7 @@ const ko = {
   "preview.copied": "복사됨",
   "preview.copyMarkdown": "복사",
   "preview.newIssue": "다른 이슈 작성",
+  "preview.downloadZip": "수집 데이터 ZIP 다운로드",
 
   "codeBlock.expand": "펼치기 ({count}줄)",
   "codeBlock.collapse": "접기",
@@ -336,6 +337,7 @@ const en = {
   "preview.copied": "Copied",
   "preview.copyMarkdown": "Copy",
   "preview.newIssue": "New issue",
+  "preview.downloadZip": "Download data as ZIP",
 
   "codeBlock.expand": "Expand ({count} lines)",
   "codeBlock.collapse": "Collapse",
@@ -508,6 +510,7 @@ const fr = {
   "preview.copied": "Copié",
   "preview.copyMarkdown": "Copier",
   "preview.newIssue": "Nouveau ticket",
+  "preview.downloadZip": "Télécharger les données en ZIP",
 
   "codeBlock.expand": "Développer ({count} lignes)",
   "codeBlock.collapse": "Réduire",
@@ -673,6 +676,7 @@ const es = {
   "preview.copied": "Copiado",
   "preview.copyMarkdown": "Copiar",
   "preview.newIssue": "Nueva incidencia",
+  "preview.downloadZip": "Descargar datos en ZIP",
   "codeBlock.expand": "Expandir ({count} líneas)",
 } satisfies Bundle;
 
@@ -829,6 +833,7 @@ const de = {
   "preview.copied": "Kopiert",
   "preview.copyMarkdown": "Kopieren",
   "preview.newIssue": "Neues Ticket",
+  "preview.downloadZip": "Daten als ZIP herunterladen",
   "codeBlock.expand": "Ausklappen ({count} Zeilen)",
   "codeBlock.collapse": "Einklappen",
   "codeBlock.copy": "Kopieren",
@@ -1000,6 +1005,7 @@ const ja = {
   "preview.copied": "コピーしました",
   "preview.copyMarkdown": "コピー",
   "preview.newIssue": "別のイシューを作成",
+  "preview.downloadZip": "データをZIPでダウンロード",
 
   "codeBlock.expand": "展開（{count}行）",
   "codeBlock.collapse": "折りたたむ",
