@@ -1,3 +1,4 @@
+import { jiraDefaultProjectKey } from "@/lib/jira-build-policy";
 import { createAuthCandidate } from "./lib/authContext";
 import type { JiraCandidateProfile } from "@/types/messages";
 import { safeAttachmentFailure } from "@/lib/attachment-failure";
@@ -38,6 +39,7 @@ import {
   uploadAttachment,
   ensureFreshAuth,
   resolveCloudId,
+  jiraFetch,
 } from "./jira-api";
 import {
   createIssue as createGithubIssue,
@@ -270,7 +272,16 @@ export async function handleMessage(
           return { profile, auth: candidate.current };
         });
       }
-      return getMyself(message.config);
+      const profile = await getMyself(message.config);
+      const key = jiraDefaultProjectKey();
+      if (message.config.kind === "apiKey" && key) {
+        // A default is a convenience only: never select a project the user cannot access.
+        try {
+          const project = await jiraFetch<{ key: string }>(message.config, `/rest/api/3/project/${encodeURIComponent(key)}`);
+          if (project.key === key) return { ...profile, defaultProjectKey: project.key };
+        } catch { /* Keep manual project selection available. */ }
+      }
+      return profile;
     }
 
     case "jira.resolveCloudId":

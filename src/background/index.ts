@@ -1,3 +1,5 @@
+import { JiraError, getMyself } from "./jira-api";
+import { readStoredAuth } from "@/lib/settings-storage";
 import { isInternalBuild } from "@/lib/jira-build-policy";
 import { isJiraMessage, isTrustedJiraSender } from "./jira-message-guard";
 import { t } from "@/i18n";
@@ -196,17 +198,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (isJiraMessage(message.type) ? storageProtection : Promise.resolve())
     .then(() => handleMessage(message, sender))
     .then((result) => sendResponse({ ok: true, result }))
-    .catch((error: unknown) => {
+    .catch(async (error: unknown) => {
       // 플랫폼 에러 8종은 satisfies로 컴파일 강제되는 테이블 한 곳에서 판정한다.
       // OAuth 분기가 반드시 뒤에 와야 한다 — serializePlatformError가 OAuthError에
       // null을 돌려주는 것도 이 순서를 전제로 한 계약이다.
       const platform = serializePlatformError(error);
       if (platform) {
+        let body = platform.body;
+        // A scoped endpoint may return 401 for missing scopes, so confirm /myself
+        // before showing a reconnect dialog. Never treat a failed candidate as expired.
+        if (error instanceof JiraError && error.status === 401 &&
+            message.type.startsWith("jira.") &&
+            message.type !== "jira.myself" && message.type !== "jira.resolveCloudId") {
+          try {
+            const auth = await readStoredAuth();
+            if (auth?.kind === "apiKey") {
+              try { await getMyself(auth); }
+              catch (probeError) {
+                if (probeError instanceof JiraError && probeError.status === 401) {
+                  const current = await readStoredAuth();
+                  if (current?.kind === "apiKey" && current.apiToken === auth.apiToken && current.baseUrl === auth.baseUrl && current.email === auth.email) {
+                    body = { jiraTokenRejected: true, platform: "jira" };
+                  }
+                }
+              }
+            }
+          } catch { /* Preserve the original endpoint error. */ }
+        }
         sendResponse({
           ok: false,
           error: error instanceof Error ? error.message : String(error),
           status: platform.status,
-          body: platform.body,
+          body,
         });
       } else if (error instanceof OAuthError) {
         const { status, body } = serializeOAuthError(error);

@@ -29,6 +29,8 @@ export function sendBg<T = unknown>(req: BgRequest): Promise<T> {
         );
         if (isOAuthRefreshFailed(err)) {
           onOAuthExpired.fire(getOAuthErrorPlatform(err));
+        } else if (readErrorBodyFlag(err, "jiraTokenRejected")) {
+          onOAuthExpired.fire("jira");
         }
         reject(err);
         return;
