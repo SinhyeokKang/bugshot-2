@@ -5,34 +5,8 @@ import { blobToDataUrl, dataUrlToBlob } from "@/store/blob-db";
 // DEFLATE 압축으로 평문 패턴을 가려서 우회한다. (Chrome 80+ CompressionStream 네이티브, MV3 호환)
 // 부수효과로 size도 ~30%로 줄어 무료 워크스페이스 5 MiB 한도에 여유.
 
-const CRC32_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[i] = c >>> 0;
-  }
-  return t;
-})();
-
-function crc32(bytes: Uint8Array): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-function u16(n: number): number[] {
-  return [n & 0xff, (n >>> 8) & 0xff];
-}
-function u32(n: number): number[] {
-  return [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
-}
-
-async function deflateRaw(data: Uint8Array): Promise<Uint8Array> {
-  // Blob.stream()으로 우회 — writer.write(Uint8Array)는 ArrayBuffer 타입 요구라 ArrayBufferLike와 충돌.
-  const stream = new Blob([data as BlobPart]).stream().pipeThrough(new CompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
+// CRC·DEFLATE·헤더 유틸은 다중 파일 ZIP(zipBundle)과 공유한다.
+import { crc32, deflateRaw, u16, u32 } from "./zipBundle";
 
 export async function zipLogsHtml(
   innerFilename: string,

@@ -1,9 +1,9 @@
 import { elementShotImage, joinElementShotSelectors } from "./elementShots";
-import { useEditorStore, type EditorState } from "@/store/editor-store";
+import { useEditorStore, whenAttachmentBlobsReady, type EditorState } from "@/store/editor-store";
 import { useSettingsUiStore } from "@/store/settings-ui-store";
 import { resolveBodyLocale } from "@/i18n/locales";
 import { buildStyleDiff } from "@/sidepanel/components/StyleChangesTable";
-import { mergeStyleElements, type MarkdownContext } from "./buildIssueMarkdown";
+import { buildIssueMarkdown, mergeStyleElements, type MarkdownContext } from "./buildIssueMarkdown";
 import { buildNetworkLogSummary, buildConsoleLogSummary } from "./buildLogSummary";
 import { supportsActionLog } from "./captureLogSupport";
 import { environmentForSubmit } from "./apiHostRow";
@@ -16,7 +16,9 @@ import {
   type BuildCaptureFilesInput,
 } from "./buildCaptureFiles";
 import { triggerDownload } from "./downloadCapture";
-import { dataUrlToBlob } from "@/store/blob-db";
+import { dataUrlToBlob, getAttachmentBlob } from "@/store/blob-db";
+import type { UserAttachmentMeta } from "@/types/attachment";
+import { buildZipArchive, captureFilesToZipEntries } from "./zipBundle";
 
 // 이슈 제출(IssueCreateModal)과 패널 로그 다운로드가 동일한 logs.html을 만들도록 ctx·캡처 입력을
 // 단일 출처로 둔다. editor/settings store에서 직접 읽는다(제출 다이얼로그가 쓰던 buildCtx 이관).
@@ -207,4 +209,45 @@ export async function downloadEditorLogsHtml(): Promise<boolean> {
   // logs.dataUrl은 data:text/html;base64,... — blob으로 풀어 다운로드(blob URL이라 download 이벤트 안정).
   triggerDownload(dataUrlToBlob(logs.dataUrl), logs.filename);
   return true;
+}
+
+// 이슈 등록 없이 수집 데이터 전체(영상·이미지·로그·첨부·본문)를 ZIP 한 개로 내려받는다.
+// 전부 로컬 Blob 조립이고 외부 전송은 없다(Jira 제출 경로와 독립).
+export async function downloadEditorBundleZip(): Promise<boolean> {
+  const state = useEditorStore.getState();
+  const ctx = buildEditorMarkdownContext(state);
+  if (!ctx) return false;
+  await whenAttachmentBlobsReady();
+  const userAttachments = await loadEditorUserAttachments(state);
+  const files = await buildCaptureFiles({
+    ...buildEditorLogsCaptureInput(ctx, state),
+    userAttachments,
+  });
+  const zip = await buildZipArchive(captureFilesToZipEntries(files, buildIssueMarkdown(ctx)));
+  triggerDownload(zip, bundleZipFilename(new Date()));
+  return true;
+}
+
+// 제출 경로와 같은 조건(토글 ON + issueId 확정)에서만 사용자 첨부를 싣는다. 빠진 Blob은 건너뛴다.
+async function loadEditorUserAttachments(
+  state: EditorState,
+): Promise<{ meta: UserAttachmentMeta; blob: Blob }[] | undefined> {
+  const issueId = state.currentIssueId;
+  if (!useSettingsUiStore.getState().attachmentsEnabled || !issueId || !state.attachments.length) {
+    return undefined;
+  }
+  const loaded = await Promise.all(
+    state.attachments.map(async (meta) => {
+      const blob = await getAttachmentBlob(issueId, meta.id);
+      return blob ? { meta, blob } : null;
+    }),
+  );
+  return loaded.filter((x): x is { meta: UserAttachmentMeta; blob: Blob } => x !== null);
+}
+
+export function bundleZipFilename(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return `bugshot-${date}-${time}.zip`;
 }
