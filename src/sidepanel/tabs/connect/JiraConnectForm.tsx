@@ -1,6 +1,6 @@
 import type { JiraCandidateProfile } from "@/types/messages";
 import { useEffect, useState } from "react";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink, Eye, EyeOff, Loader2 } from "lucide-react";
 import { SiJirasoftware as Jira } from "@icons-pack/react-simple-icons";
 import { toast } from "sonner";
 import { useT } from "@/i18n";
@@ -17,6 +17,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { resolveJiraEnvDefaults } from "@/lib/jira-defaults";
 import { useSettingsStore, jiraHostLabel } from "@/store/settings-store";
 import type { JiraAccount } from "@/types/platform";
 import type {
@@ -35,6 +37,12 @@ import { connectMethods, type ConnectFlowProps } from "@/sidepanel/tabs/integrat
 import { ConnectMethodDialog } from "./ConnectMethodDialog";
 import { useAutoStart } from "./useAutoStart";
 import { ReconnectConfirmDialog } from "./ReconnectConfirmDialog";
+
+// 빌드 env 기본값. 사내 배포 빌드는 워크스페이스 URL을 고정해 사용자가 틀리게 입력하지 못하게 한다.
+const JIRA_ENV_DEFAULTS = resolveJiraEnvDefaults({
+  siteUrl: import.meta.env.VITE_JIRA_DEFAULT_SITE_URL,
+  lockSiteUrl: import.meta.env.VITE_JIRA_LOCK_SITE_URL,
+});
 
 export function JiraConnectedBody() {
   const t = useT();
@@ -315,10 +323,13 @@ function ApiKeyDialog({
 }) {
   const t = useT();
   const setAccount = useSettingsStore((s) => s.setAccount);
-  const [baseUrl, setBaseUrl] = useState("");
+  const [baseUrl, setBaseUrl] = useState(JIRA_ENV_DEFAULTS.siteUrl ?? "");
   const [email, setEmail] = useState("");
   const [apiToken, setApiToken] = useState("");
+  const [scoped, setScoped] = useState(false);
+  const [showToken, setShowToken] = useState(false);
   const [validating, setValidating] = useState(false);
+  const siteLocked = JIRA_ENV_DEFAULTS.lockSiteUrl;
 
   const trimmed: JiraApiKeyAuth = {
     kind: "apiKey",
@@ -345,14 +356,23 @@ function ApiKeyDialog({
     }
     setValidating(true);
     try {
+      let auth: JiraApiKeyAuth = trimmed;
+      if (scoped) {
+        // scoped 토큰은 Cloud ID가 있어야 호출된다. 고르면 워크스페이스에서 자동으로 얻는다.
+        const { cloudId } = await sendBg<{ cloudId: string }>({
+          type: "jira.resolveCloudId",
+          baseUrl: trimmed.baseUrl,
+        });
+        auth = { ...trimmed, tokenType: "scoped", cloudId };
+      }
       await sendBg<JiraMyself>({
         type: "jira.myself",
-        config: trimmed,
+        config: auth,
       });
       const next: JiraAccount = {
         platform: "jira",
         connectedAt: Date.now(),
-        auth: trimmed,
+        auth,
       };
       setAccount("jira", next);
       onConnected();
@@ -381,9 +401,13 @@ function ApiKeyDialog({
               placeholder={t("jira.workspaceUrlPlaceholder")}
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
+              disabled={siteLocked}
               autoComplete="off"
               spellCheck={false}
             />
+            {siteLocked && (
+              <p className="text-xs text-muted-foreground">{t("jira.siteLocked")}</p>
+            )}
           </FieldRow>
 
           <FieldRow label={t("jira.email")} htmlFor="jira-email">
@@ -412,15 +436,35 @@ function ApiKeyDialog({
               </a>
             }
           >
-            <Input
-              id="jira-token"
-              placeholder={t("jira.apiTokenPlaceholder")}
-              value={apiToken}
-              onChange={(e) => setApiToken(e.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
+            <div className="relative">
+              <Input
+                id="jira-token"
+                type={showToken ? "text" : "password"}
+                className="pr-10"
+                placeholder={t("jira.apiTokenPlaceholder")}
+                value={apiToken}
+                onChange={(e) => setApiToken(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                onClick={() => setShowToken((v) => !v)}
+                aria-label={t(showToken ? "jira.apiToken.hide" : "jira.apiToken.show")}
+                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </FieldRow>
+
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={scoped}
+              onCheckedChange={(v) => setScoped(v === true)}
+            />
+            {t("jira.scopedToken")}
+          </label>
 
         </div>
 

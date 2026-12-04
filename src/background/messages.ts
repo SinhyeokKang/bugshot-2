@@ -37,6 +37,7 @@ import {
   updateIssueDescription,
   uploadAttachment,
   ensureFreshAuth,
+  resolveCloudId,
 } from "./jira-api";
 import {
   createIssue as createGithubIssue,
@@ -271,6 +272,9 @@ export async function handleMessage(
       }
       return getMyself(message.config);
     }
+
+    case "jira.resolveCloudId":
+      return { cloudId: await resolveCloudId(message.baseUrl) };
 
     case "jira.listProjects":
       return searchProjects(await loadAuth(), message.query);
