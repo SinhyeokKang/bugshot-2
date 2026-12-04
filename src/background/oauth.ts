@@ -151,13 +151,19 @@ async function tokenErrorText(res: Response): Promise<string> {
   return jiraUsesDirectOAuth() ? "" : await res.text().catch(() => "");
 }
 
+// A successful HTTP response can still contain an invalid grant or malformed body.
+// Keep this distinct from HTTP rejection and sanitize provider text before exposing it.
+function directGrantMessage(key: "oauth.error.tokenExchange" | "oauth.error.tokenRefresh"): string {
+  return t(key, { status: 200, text: "" });
+}
+
 function validateDirectTokenResponse(data: TokenResponse, requireRefresh: boolean): void {
   if (!jiraUsesDirectOAuth()) return;
   if (typeof data?.access_token !== "string" || !data.access_token ||
       typeof data.expires_in !== "number" || !Number.isFinite(data.expires_in) || data.expires_in <= 0 ||
       (requireRefresh && (typeof data.refresh_token !== "string" || !data.refresh_token)) ||
       (data.refresh_token !== undefined && (typeof data.refresh_token !== "string" || !data.refresh_token))) {
-    throw new OAuthError(t("oauth.error.tokenExchange", { status: 200, text: "" }), { platform: "jira", reason: "token_exchange_rejected" });
+    throw new OAuthError(directGrantMessage(requireRefresh ? "oauth.error.tokenExchange" : "oauth.error.tokenRefresh"), { platform: "jira", reason: "token_exchange_rejected" });
   }
 }
 
@@ -250,7 +256,10 @@ async function exchangeCodeForTokens(code: string): Promise<TokenResponse> {
     | { error?: string; error_description?: string };
   // res.ok만 보면 200 + 본문 error가 통과해 access_token undefined가 저장으로 흘러간다.
   if ("error" in data && data.error) {
-    throw new OAuthError(jiraUsesDirectOAuth() ? t("oauth.error.tokenExchange", { status: 200, text: "" }) : (data.error_description || data.error), {
+    if (jiraUsesDirectOAuth()) {
+      data.error_description = directGrantMessage("oauth.error.tokenExchange");
+    }
+    throw new OAuthError(data.error_description || data.error, {
       platform: "jira",
       ...grantRejection(isAtlassianCancellationCode(data.error)),
     });
@@ -314,7 +323,10 @@ async function requestOAuthRefresh(
     | { error?: string; error_description?: string };
   // 형제 4종의 refresh와 같은 관용구 — 200 + 본문 error면 access_token undefined가 저장된다.
   if ("error" in data && data.error) {
-    throw new OAuthError(jiraUsesDirectOAuth() ? t("oauth.error.tokenRefresh", { status: 200, text: "" }) : (data.error_description || data.error), { platform: "jira" });
+    if (jiraUsesDirectOAuth()) {
+      data.error_description = directGrantMessage("oauth.error.tokenRefresh");
+    }
+    throw new OAuthError(data.error_description || data.error, { platform: "jira" });
   }
   const tokens = data as TokenResponse;
   validateDirectTokenResponse(tokens, false);
