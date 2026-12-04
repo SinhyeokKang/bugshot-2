@@ -4,7 +4,8 @@ on:
   push:
     branches: [dev]
   pull_request:
-    branches: [main]
+    # Include the stacked Jira hardening branch until its follow-up lands on main.
+    branches: [main, fix/jira-internal-production-readiness]
   # nightly. schedule은 GitHub 사양상 기본 브랜치(main)에서만 발화하므로 대상은 main —
   # 코드가 그대로여도 Chrome 버전·러너 이미지 변경으로 깨지는 걸 잡는 게 목적이다.
   schedule:
