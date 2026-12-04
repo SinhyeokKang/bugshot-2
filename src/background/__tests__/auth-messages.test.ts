@@ -131,3 +131,21 @@ it.each(Object.keys(providerAuth) as Array<keyof typeof providerAuth>)("%s neutr
     read?.mockRestore(); lock?.mockRestore();
   }
 });
+
+
+it("rejects untrusted content-script Jira requests", () => {
+  const response = vi.fn();
+  const accepted = listener({ type: "jira.listProjects" }, { id: "test-extension", origin: "https://example.com" }, response);
+  expect(accepted).toBe(false);
+  expect(response).toHaveBeenCalledWith({ ok: false, error: "Jira request requires a trusted extension context" });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it.each([401, 200])("only prompts reconnect when stored API token also fails profile verification (%s)", async (profileStatus) => {
+  raw = { version: 12, state: { accounts: { jira: { auth: { kind: "apiKey", baseUrl: "https://company.atlassian.net", email: "qa@example.com", apiToken: "fake" } } }, lastSubmitFields: {}, titlePrefix: "" } };
+  fetchMock.mockResolvedValueOnce(new Response("{}", { status: 401 }))
+    .mockResolvedValueOnce(new Response("{}", { status: profileStatus }));
+  await expect(sendBg({ type: "jira.listProjects" })).rejects.toBeInstanceOf(BgError);
+  expect(expired).toHaveBeenCalledTimes(profileStatus === 401 ? 1 : 0);
+  expect(fetchMock.mock.calls[1][0]).toBe("https://company.atlassian.net/rest/api/3/myself");
+});

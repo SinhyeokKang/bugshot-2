@@ -23,7 +23,7 @@ function stubFetch(body: unknown, status = 200) {
   return f;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("parseTenantCloudId", () => {
   it("UUID 형태 cloudId를 trim해서 돌려준다", () => {
@@ -85,5 +85,25 @@ describe("resolveCloudId", () => {
     await expect(resolveCloudId("https://company.atlassian.net")).rejects.toBeInstanceOf(JiraError);
     stubFetch({ cloudId: "nope" });
     await expect(resolveCloudId("https://company.atlassian.net")).rejects.toThrow("jira.cloudId.error");
+  });
+});
+
+
+describe("locked Jira workspace egress", () => {
+  it("does not send a token to a mismatched workspace", async () => {
+    vi.stubEnv("VITE_JIRA_DEFAULT_SITE_URL", "https://company.atlassian.net");
+    vi.stubEnv("VITE_JIRA_LOCK_SITE_URL", "true");
+    const f = stubFetch({});
+    await expect(getMyself({ ...apiKey, baseUrl: "https://other.atlassian.net" })).rejects.toThrow("jira.siteLocked");
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("checks a scoped token's Cloud ID against the locked site before sending credentials", async () => {
+    vi.stubEnv("VITE_JIRA_DEFAULT_SITE_URL", "https://locked.atlassian.net");
+    vi.stubEnv("VITE_JIRA_LOCK_SITE_URL", "true");
+    const f = stubFetch({ cloudId: CLOUD_ID });
+    await expect(getMyself({ ...apiKey, baseUrl: "https://locked.atlassian.net", tokenType: "scoped", cloudId: "00000000-0000-0000-0000-000000000000" })).rejects.toThrow("jira.cloudId.error");
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(f.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
   });
 });

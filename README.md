@@ -208,6 +208,10 @@ submission *to that same destination*, and is dropped when you switch.
 - **Report body composition** — toggle which sections (description, steps to reproduce, expected result, notes) go into the issue and **drag them into the order you want**, media and logs included; plus a title prefix
 - **Theme** — light / dark / system
 
+## Internal Jira deployment
+
+For a company-managed Jira Cloud connection with individual API tokens and no OAuth proxy, see [Internal Jira build and setup](docs/INTERNAL-JIRA.md). Use `pnpm build:internal` rather than the public store build. The internal profile has its own stable extension ID and disables Jira OAuth and analytics.
+
 ## Development
 
 ```bash
