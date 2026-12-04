@@ -6,7 +6,7 @@ import { ACCOUNT_IDENTITY_FIELDS, accountIdentityExcluded, sameAuthIdentity, sam
 function sameJiraTokenAccount(a: JiraAccount, b: JiraAccount): boolean {
   const left = a.auth, right = b.auth;
   if (left.kind !== "apiKey" || right.kind !== "apiKey") return false;
-  const site = (value: string) => value.trim().replace(/\\/+$/, "");
+  const site = (value: string) => value.trim().replace(/\/+$/, "");
   if (site(left.baseUrl) !== site(right.baseUrl)) return false;
   if (left.accountId && right.accountId) return left.accountId === right.accountId;
   return left.email.trim().toLowerCase() === right.email.trim().toLowerCase();
