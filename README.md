@@ -210,7 +210,7 @@ submission *to that same destination*, and is dropped when you switch.
 
 ## Internal Jira deployment
 
-For a company-managed Jira Cloud connection with individual API tokens and no OAuth proxy, see [Internal Jira build and setup](docs/INTERNAL-JIRA.md). Use `pnpm build:internal` rather than the public store build. The internal profile has its own stable extension ID and disables Jira OAuth and analytics.
+For a company-managed Jira Cloud connection with individual API tokens and no OAuth proxy, see [Internal Jira build and setup](docs/INTERNAL-JIRA.md). Use `pnpm build:internal` rather than the public store build. The internal profile has its own stable extension ID and disables analytics. Jira defaults to API tokens; an explicitly enabled local PoC supports direct OAuth alongside API tokens (the OAuth client secret is extractable from the bundle).
 
 ## Development
 

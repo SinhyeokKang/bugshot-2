@@ -5,7 +5,7 @@ import path from "node:path";
 
 test.skip(process.env.BUGSHOT_INTERNAL_SMOKE !== "1", "Requires pnpm build:internal");
 
-test("internal build disables OAuth, protects locked site and persists local settings on restart", async () => {
+test("internal build respects OAuth policy, protects locked site and persists local settings on restart", async () => {
   test.setTimeout(120_000);
   const dist = path.resolve("dist");
   const manifest = JSON.parse(await readFile(path.join(dist, "manifest.json"), "utf8")) as { side_panel: { default_path: string }; key?: string };
@@ -26,7 +26,7 @@ test("internal build disables OAuth, protects locked site and persists local set
   try {
     const first = await launch();
     const availability = await first.page.evaluate(() => chrome.runtime.sendMessage({ type: "oauth.available" }));
-    expect(availability).toMatchObject({ ok: true, result: { available: false } });
+    expect(availability).toMatchObject({ ok: true, result: { available: process.env.BUGSHOT_INTERNAL_EXPECT_OAUTH === "1" } });
     const rejected = await first.page.evaluate(() => chrome.runtime.sendMessage({
       type: "jira.resolveCloudId", baseUrl: "https://other.invalid",
     }));

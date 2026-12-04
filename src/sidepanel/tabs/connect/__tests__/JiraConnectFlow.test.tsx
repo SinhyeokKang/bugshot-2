@@ -54,6 +54,34 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe("JiraConnectFlow — dual authentication", () => {
+  it("offers both OAuth and API token when OAuth is available", async () => {
+    availableResolves(true);
+    renderFlow();
+    await waitFor(() => expect(screen.getByRole("button")).not.toHaveProperty("disabled", true));
+    await userEvent.click(screen.getByRole("button"));
+    expect(screen.getByRole("button", { name: "platform.connectMethod.oauth" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "jira.apiTokenButton" })).toBeTruthy();
+  });
+  it("choosing OAuth launches the existing background authorization flow", async () => {
+    availableResolves(true);
+    renderFlow();
+    await waitFor(() => expect(screen.getByRole("button")).not.toHaveProperty("disabled", true));
+    await userEvent.click(screen.getByRole("button"));
+    await userEvent.click(screen.getByRole("button", { name: "platform.connectMethod.oauth" }));
+    await waitFor(() => expect(sendBg).toHaveBeenCalledWith({ type: "oauth.start" }));
+  });
+  it("choosing API token opens the existing credential form", async () => {
+    availableResolves(true);
+    renderFlow();
+    await waitFor(() => expect(screen.getByRole("button")).not.toHaveProperty("disabled", true));
+    await userEvent.click(screen.getByRole("button"));
+    await userEvent.click(screen.getByRole("button", { name: "jira.apiTokenButton" }));
+    await waitFor(() => expect(screen.getByLabelText("jira.apiToken")).toBeTruthy());
+    expect(sendBg).not.toHaveBeenCalledWith({ type: "oauth.start" });
+  });
+});
+
 describe("JiraConnectFlow — 재연동 진입점", () => {
   it("이미 연결됐으면 버튼이 활성이고 재연동 문구가 뜬다", async () => {
     availableResolves(true);

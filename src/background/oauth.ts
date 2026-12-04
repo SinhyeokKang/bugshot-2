@@ -1,3 +1,4 @@
+import { enforceJiraSite, isJiraSiteLocked } from "@/lib/jira-build-policy";
 import { createGrantRefresh } from "./lib/authContext";
 import { t } from "@/i18n";
 import type { TranslationKey } from "@/i18n/ko";
@@ -8,6 +9,8 @@ import {
   OAUTH_CONFIG,
   assertConfigured as assertOAuthConfigured,
   isCancellation,
+  jiraUsesDirectOAuth,
+  jiraDirectClientSecret,
 } from "./oauth/config";
 import { type ConnectReason, OAuthError, authorizeRejection, grantRejection, httpReason } from "./oauth/errors";
 
@@ -128,8 +131,40 @@ export function isAtlassianCancellationCode(code: string | null): boolean {
   return isCancellation(OAUTH_CONFIG.jira, code);
 }
 
-function proxyTokenUrl(): string {
-  return `${OAUTH_CONFIG.jira.proxyUrl}/token`;
+const DIRECT_TOKEN_URL = "https://auth.atlassian.com/oauth/token";
+
+function requestJiraToken(body: Record<string, string>): Promise<Response> {
+  const direct = jiraUsesDirectOAuth();
+  const payload = { ...body, client_id: OAUTH_CONFIG.jira.clientId,
+    ...(direct ? { client_secret: jiraDirectClientSecret() } : {}),
+  };
+  return fetch(direct ? DIRECT_TOKEN_URL : `${OAUTH_CONFIG.jira.proxyUrl}/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    ...(direct ? { credentials: "omit" as const, redirect: "error" as const, cache: "no-store" as const } : {}),
+    body: JSON.stringify(payload),
+  });
+}
+
+// Do not surface upstream response bodies in direct mode: they could echo a secret or token.
+async function tokenErrorText(res: Response): Promise<string> {
+  return jiraUsesDirectOAuth() ? "" : await res.text().catch(() => "");
+}
+
+// A successful HTTP response can still contain an invalid grant or malformed body.
+// Keep this distinct from HTTP rejection and sanitize provider text before exposing it.
+function directGrantMessage(key: "oauth.error.tokenExchange" | "oauth.error.tokenRefresh"): string {
+  return t(key, { status: 200, text: "" });
+}
+
+function validateDirectTokenResponse(data: TokenResponse, requireRefresh: boolean): void {
+  if (!jiraUsesDirectOAuth()) return;
+  if (typeof data?.access_token !== "string" || !data.access_token ||
+      typeof data.expires_in !== "number" || !Number.isFinite(data.expires_in) || data.expires_in <= 0 ||
+      (requireRefresh && (typeof data.refresh_token !== "string" || !data.refresh_token)) ||
+      (data.refresh_token !== undefined && (typeof data.refresh_token !== "string" || !data.refresh_token))) {
+    throw new OAuthError(directGrantMessage(requireRefresh ? "oauth.error.tokenExchange" : "oauth.error.tokenRefresh"), { platform: "jira", reason: "token_exchange_rejected" });
+  }
 }
 
 function assertConfigured(): void {
@@ -175,6 +210,10 @@ export async function startOAuthFlow(): Promise<OAuthStartResult> {
   }
 
   const parsed = new URL(redirect);
+  const expectedRedirect = new URL(redirectUri());
+  if (parsed.origin !== expectedRedirect.origin || parsed.pathname !== expectedRedirect.pathname) {
+    throw new OAuthError(t("oauth.error.stateMismatch"), { platform: "jira" });
+  }
   const code = parsed.searchParams.get("code");
   const returnedState = parsed.searchParams.get("state");
   const errorParam = parsed.searchParams.get("error");
@@ -200,19 +239,13 @@ export async function startOAuthFlow(): Promise<OAuthStartResult> {
 }
 
 async function exchangeCodeForTokens(code: string): Promise<TokenResponse> {
-  const res = await fetch(proxyTokenUrl(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirectUri(),
-      // 프록시가 8개 플랫폼 전부에서 client_id 화이트리스트를 검사한다 — 빠뜨리면 400.
-      client_id: OAUTH_CONFIG.jira.clientId,
-    }),
+  const res = await requestJiraToken({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri(),
   });
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
+    const text = await tokenErrorText(res);
     throw new OAuthError(
       t("oauth.error.tokenExchange", { status: res.status, text }),
       { platform: "jira", reason: httpReason(res.status) },
@@ -223,12 +256,17 @@ async function exchangeCodeForTokens(code: string): Promise<TokenResponse> {
     | { error?: string; error_description?: string };
   // res.ok만 보면 200 + 본문 error가 통과해 access_token undefined가 저장으로 흘러간다.
   if ("error" in data && data.error) {
+    if (jiraUsesDirectOAuth()) {
+      data.error_description = directGrantMessage("oauth.error.tokenExchange");
+    }
     throw new OAuthError(data.error_description || data.error, {
       platform: "jira",
       ...grantRejection(isAtlassianCancellationCode(data.error)),
     });
   }
-  return data as TokenResponse;
+  const tokens = data as TokenResponse;
+  validateDirectTokenResponse(tokens, true);
+  return tokens;
 }
 
 async function fetchSites(accessToken: string): Promise<JiraSite[]> {
@@ -253,30 +291,28 @@ async function fetchSites(accessToken: string): Promise<JiraSite[]> {
     scopes: string[];
     avatarUrl?: string;
   }>;
-  return raw.map((r) => ({
+  const sites = raw.map((r) => ({
     id: r.id,
     url: r.url,
     name: r.name,
     scopes: r.scopes,
     avatarUrl: r.avatarUrl,
   }));
+  return isJiraSiteLocked() ? sites.filter((site) => {
+    try { enforceJiraSite(site.url); return true; } catch { return false; }
+  }) : sites;
 }
 
 async function requestOAuthRefresh(
   auth: JiraOAuthAuth,
 ): Promise<JiraOAuthAuth> {
   assertConfigured();
-  const res = await fetch(proxyTokenUrl(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      grant_type: "refresh_token",
-      refresh_token: auth.refreshToken,
-      client_id: OAUTH_CONFIG.jira.clientId,
-    }),
+  const res = await requestJiraToken({
+    grant_type: "refresh_token",
+    refresh_token: auth.refreshToken,
   });
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
+    const text = await tokenErrorText(res);
     throw new OAuthError(
       t("oauth.error.tokenRefresh", { status: res.status, text }),
       { platform: "jira", reason: httpReason(res.status) },
@@ -287,9 +323,13 @@ async function requestOAuthRefresh(
     | { error?: string; error_description?: string };
   // 형제 4종의 refresh와 같은 관용구 — 200 + 본문 error면 access_token undefined가 저장된다.
   if ("error" in data && data.error) {
+    if (jiraUsesDirectOAuth()) {
+      data.error_description = directGrantMessage("oauth.error.tokenRefresh");
+    }
     throw new OAuthError(data.error_description || data.error, { platform: "jira" });
   }
   const tokens = data as TokenResponse;
+  validateDirectTokenResponse(tokens, false);
   return {
     ...auth,
     accessToken: tokens.access_token,

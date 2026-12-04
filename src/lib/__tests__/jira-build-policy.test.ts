@@ -16,9 +16,13 @@ describe("Jira internal policy", () => {
     expect(() => assertJiraSiteAllowed("https://company.atlassian.net", "", "true")).toThrow();
     expect(() => assertJiraSiteAllowed("https://company.atlassian.net", "", "false")).not.toThrow();
   });
-  it("forces API token mode in internal builds", () => {
+  it("defaults internal builds to API token, but permits explicit dual authentication", () => {
     vi.stubEnv("MODE", "internal");
+    vi.stubEnv("VITE_JIRA_AUTH_MODE", "");
+    expect(isJiraApiTokenOnly()).toBe(true);
     vi.stubEnv("VITE_JIRA_AUTH_MODE", "auto");
+    expect(isJiraApiTokenOnly()).toBe(false);
+    vi.stubEnv("VITE_JIRA_AUTH_MODE", "api-token");
     expect(isJiraApiTokenOnly()).toBe(true);
     vi.stubEnv("MODE", "test");
     vi.stubEnv("VITE_JIRA_AUTH_MODE", "api-token");
