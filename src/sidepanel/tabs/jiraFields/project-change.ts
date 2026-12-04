@@ -27,5 +27,6 @@ export function resolveProjectChange(
     sprintId: undefined,
     sprintName: undefined,
     relates: undefined,
+    jiraExtraFields: undefined,
   };
 }

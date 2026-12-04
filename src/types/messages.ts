@@ -113,6 +113,7 @@ export type BgRequest =
       hierarchyLevels?: number[];
     }
   | { type: "jira.sprintFieldMeta"; projectKey: string; issueTypeId: string }
+  | { type: "jira.getRequiredFields"; projectKey: string; issueTypeId: string }
   | { type: "jira.listSprints"; projectKey: string }
   | { type: "jira.getSprint"; sprintId: number }
   | { type: "jira.createIssue"; payload: JiraCreateIssuePayload }

@@ -17,7 +17,7 @@ import type {
   JiraTransition,
   JiraUser,
 } from "@/types/jira";
-import type { JiraAdfDoc } from "@/types/jira";
+import type { JiraAdfDoc, JiraExtraFieldKind, JiraRequiredField, JiraRequiredFields } from "@/types/jira";
 import type { JiraOAuthAuth } from "@/types/jira";
 import { OAuthError, refreshOAuthToken } from "./oauth";
 import { inRefreshLane } from "./lib/connectLane";
@@ -271,9 +271,93 @@ interface CreateMetaFieldsResponse {
   fields?: {
     fieldId: string;
     name?: string;
-    schema?: { type?: string; custom?: string };
+    required?: boolean;
+    schema?: { type?: string; custom?: string; items?: string; system?: string };
+    allowedValues?: { id: string; name?: string; value?: string }[];
   }[];
   total?: number;
+}
+
+// 표준 필드는 제출 경로가 이미 채우거나(project·summary·issuetype·description) 전용 UI가
+// 채운다(assignee·priority·parent). sprint는 pickSprintField 경로가 맡는다. 여기서 다시 요구하면
+// 같은 필드를 두 번 보내거나 사용자가 두 번 고르게 된다.
+const REQUIRED_FIELD_SKIP = new Set([
+  "project",
+  "issuetype",
+  "summary",
+  "description",
+  "reporter",
+  "assignee",
+  "priority",
+  "parent",
+]);
+
+function kindOf(schema: { type?: string; items?: string } | undefined): JiraExtraFieldKind | null {
+  switch (schema?.type) {
+    case "string":
+      return "text";
+    case "number":
+      return "number";
+    case "option":
+      return "option";
+    case "array":
+      return schema.items === "option" ? "optionArray" : null;
+    default:
+      return null;
+  }
+}
+
+export function pickRequiredFields(res: CreateMetaFieldsResponse): JiraRequiredFields {
+  const out: JiraRequiredFields = { fields: [], unsupported: [] };
+  for (const f of res.fields ?? []) {
+    if (!f.required) continue;
+    if (REQUIRED_FIELD_SKIP.has(f.fieldId)) continue;
+    if (f.schema?.custom === SPRINT_SCHEMA) continue;
+    const name = f.name ?? f.fieldId;
+    const kind = kindOf(f.schema);
+    if (!kind) {
+      out.unsupported.push(name);
+      continue;
+    }
+    const entry: JiraRequiredField = { fieldId: f.fieldId, name, kind };
+    if (kind === "option" || kind === "optionArray") {
+      entry.allowedValues = (f.allowedValues ?? []).map((v) => ({
+        id: String(v.id),
+        name: v.name ?? v.value ?? String(v.id),
+      }));
+    }
+    out.fields.push(entry);
+  }
+  return out;
+}
+
+// 사이드패널이 고른 값(문자열)을 필드 종류에 맞는 Jira 페이로드 모양으로 바꾼다.
+export function toJiraFieldValue(kind: JiraExtraFieldKind, value: string): unknown {
+  switch (kind) {
+    case "text":
+      return value;
+    case "number":
+      return Number(value);
+    case "option":
+      return { id: value };
+    case "optionArray":
+      return [{ id: value }];
+  }
+}
+
+export async function getRequiredFields(
+  auth: JiraAuth,
+  projectKey: string,
+  issueTypeId: string,
+  retryOn401: boolean,
+): Promise<JiraRequiredFields> {
+  const res = await jiraFetch<CreateMetaFieldsResponse>(
+    auth,
+    `/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes/${encodeURIComponent(issueTypeId)}?maxResults=200`,
+    {},
+    retryOn401,
+  );
+  return pickRequiredFields(res);
 }
 
 export function pickSprintField(
@@ -435,6 +519,11 @@ export async function createIssue(
   }
   if (payload.parentKey) {
     fields.parent = { key: payload.parentKey };
+  }
+  for (const extra of payload.extraFields ?? []) {
+    // 빈 값은 보내지 않는다 — 필수 여부 판정은 Jira가 하고, 빈 문자열을 싣으면 거부 사유가 흐려진다.
+    if (!extra.value.trim()) continue;
+    fields[extra.fieldId] = toJiraFieldValue(extra.kind, extra.value);
   }
   if (payload.sprintId != null) {
     // .catch가 없으면 createmeta의 429/5xx가 create 요청 자체를 막아 스프린트를 고른 제출만

@@ -22,6 +22,7 @@ import {
   getIssueTypes,
   getMyself,
   getPriorities,
+  getRequiredFields,
   getSprint,
   getSprintFieldMeta,
   getTransitions as getJiraTransitions,
@@ -307,6 +308,10 @@ export async function handleMessage(
         message.issueTypeId,
         false,
       );
+
+    case "jira.getRequiredFields":
+      // 401을 만료로 보고 갱신·재시도하지 않는다 — sprintFieldMeta와 같은 이유(드롭다운 열기만으로 나가는 read).
+      return getRequiredFields(await loadAuth(), message.projectKey, message.issueTypeId, false);
 
     case "jira.listSprints":
       return listSprints(await loadAuth(), message.projectKey);
