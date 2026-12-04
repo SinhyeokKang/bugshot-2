@@ -1,4 +1,4 @@
-import { isJiraApiTokenOnly } from "@/lib/jira-build-policy";
+import { isInternalBuild, isJiraApiTokenOnly } from "@/lib/jira-build-policy";
 import { t } from "@/i18n";
 import type { TranslationKey } from "@/i18n/ko";
 import type { PlatformId } from "@/types/platform";
@@ -134,7 +134,23 @@ export const OAUTH_CONFIG = {
   },
 } satisfies Record<OAuthPlatformId, OAuthPlatformConfig>;
 
+// Direct transport is an explicit internal-build-only opt-in, never an automatic
+// fallback from proxy errors. The bundled secret is extractable: local PoC only.
+export function jiraUsesDirectOAuth(): boolean {
+  return isInternalBuild() && !isJiraApiTokenOnly() &&
+    import.meta.env.VITE_JIRA_OAUTH_TRANSPORT === "direct";
+}
+
+export function jiraDirectClientSecret(): string {
+  return jiraUsesDirectOAuth()
+    ? (import.meta.env.VITE_ATLASSIAN_CLIENT_SECRET ?? "").trim()
+    : "";
+}
+
 export function isConfigured(cfg: OAuthPlatformConfig): boolean {
+  if (cfg.platform === "jira" && jiraUsesDirectOAuth()) {
+    return !!cfg.clientId && !!jiraDirectClientSecret();
+  }
   return !(cfg.platform === "jira" && isJiraApiTokenOnly()) && !!cfg.clientId && (!cfg.needsProxy || !!cfg.proxyUrl);
 }
 
@@ -145,6 +161,14 @@ export function assertConfigured(cfg: OAuthPlatformConfig): void {
       notConfigured: true,
       reason: "config_missing",
     });
+  }
+  if (cfg.platform === "jira" && jiraUsesDirectOAuth()) {
+    if (!jiraDirectClientSecret()) {
+      throw new OAuthError(t(cfg.notConfiguredClientKey), {
+        platform: "jira", notConfigured: true, reason: "config_missing",
+      });
+    }
+    return;
   }
   if (cfg.needsProxy && !cfg.proxyUrl) {
     throw new OAuthError(t(cfg.notConfiguredProxyKey ?? cfg.notConfiguredClientKey), {

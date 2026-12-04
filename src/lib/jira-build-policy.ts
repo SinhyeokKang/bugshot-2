@@ -6,7 +6,8 @@ export function isInternalBuild(): boolean {
 }
 
 export function isJiraApiTokenOnly(): boolean {
-  return isInternalBuild() || import.meta.env.VITE_JIRA_AUTH_MODE === "api-token";
+  const mode = import.meta.env.VITE_JIRA_AUTH_MODE;
+  return mode === "api-token" || (isInternalBuild() && mode !== "auto");
 }
 
 export function jiraDefaultProjectKey(): string | undefined {
