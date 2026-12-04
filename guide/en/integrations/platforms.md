@@ -30,6 +30,10 @@ Below those eight sits **Custom Webhook**, on its own line under a divider. It i
 | Slack | OAuth only | — (no token entry) | — |
 | [Custom Webhook](custom-webhook.md) | Enter the address yourself | The receiving address (**https only** — an internal network or localhost may use http), secret (optional) | — (a server you built) |
 
+## Jira without OAuth (internal builds)
+
+Use the [internal Jira setup guide](../../../docs/INTERNAL-JIRA.md) to build and distribute the extension without a proxy. In the Jira connection form select Scoped token (recommended) or Standard API token if allowed by your organization. Scoped tokens use the Atlassian API gateway; the extension resolves the Cloud ID without sending credentials. Every user supplies their own token. A locked site and default project may be preconfigured at build time. If Jira rejects a stored token, reconnect with a replacement token; do not delete the draft just to reconnect.
+
 ## Slack — a quick share to a channel or DM
 
 Slack is a messaging app rather than an issue tracker, so it works a little differently from the others. It's perfect for when you want to drop a quick "hey, this is broken" into a team channel before filing a formal issue.

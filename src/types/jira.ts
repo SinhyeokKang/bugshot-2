@@ -4,6 +4,8 @@ export interface JiraApiKeyAuth {
   baseUrl: string;
   email: string;
   apiToken: string;
+  // Verified Jira identity, optional for existing saved accounts.
+  accountId?: string;
   // scoped 토큰은 api.atlassian.com/ex/jira/{cloudId}로만 호출한다. 없으면(구버전 저장값 포함) unscoped.
   tokenType?: "scoped" | "unscoped";
   cloudId?: string;
@@ -28,6 +30,7 @@ export interface JiraMyself {
   accountId: string;
   emailAddress: string;
   displayName: string;
+  defaultProjectKey?: string;
   avatarUrls?: Record<string, string>;
 }
 

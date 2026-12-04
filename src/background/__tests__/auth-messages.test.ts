@@ -28,10 +28,11 @@ beforeAll(async () => {
       set: async (data: any) => { if (failWrite) throw Error("disk"); raw = structuredClone(data["bugshot-settings"]); },
     } },
     runtime: {
+      id: "test-extension",
       onInstalled: event(), onStartup: event(), onConnect: event(),
       onMessage: { addListener: (callback: typeof listener) => { listener = callback; } },
       sendMessage: (request: BgRequest, callback: (response: BgResponse) => void) => {
-        const keepAlive = listener(request, {}, (response) => {
+        const keepAlive = listener(request, { id: "test-extension", origin: "chrome-extension://test-extension" }, (response) => {
           const wire: BgResponse = JSON.parse(JSON.stringify(response));
           responses.push(wire);
           callback(wire);
@@ -129,4 +130,22 @@ it.each(Object.keys(providerAuth) as Array<keyof typeof providerAuth>)("%s neutr
     else expect(responses[0]).not.toHaveProperty("body.oauthRefreshFailed", true);
     read?.mockRestore(); lock?.mockRestore();
   }
+});
+
+
+it("rejects untrusted content-script Jira requests", () => {
+  const response = vi.fn();
+  const accepted = listener({ type: "jira.listProjects" }, { id: "test-extension", origin: "https://example.com" }, response);
+  expect(accepted).toBe(false);
+  expect(response).toHaveBeenCalledWith({ ok: false, error: "Jira request requires a trusted extension context" });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it.each([401, 200])("only prompts reconnect when stored API token also fails profile verification (%s)", async (profileStatus) => {
+  raw = { version: 12, state: { accounts: { jira: { auth: { kind: "apiKey", baseUrl: "https://company.atlassian.net", email: "qa@example.com", apiToken: "fake" } } }, lastSubmitFields: {}, titlePrefix: "" } };
+  fetchMock.mockResolvedValueOnce(new Response("{}", { status: 401 }))
+    .mockResolvedValueOnce(new Response("{}", { status: profileStatus }));
+  await expect(sendBg({ type: "jira.listProjects" })).rejects.toBeInstanceOf(BgError);
+  expect(expired).toHaveBeenCalledTimes(profileStatus === 401 ? 1 : 0);
+  expect(fetchMock.mock.calls[1][0]).toBe("https://company.atlassian.net/rest/api/3/myself");
 });

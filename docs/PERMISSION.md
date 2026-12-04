@@ -711,3 +711,8 @@ required 권한이라 설치 시 "모든 사이트의 데이터 읽기/변경"�
   ▼
 [removeAccount()] → storage에서 삭제 → [미연결]
 ```
+
+
+### Internal Jira build storage boundary
+
+The internal profile restricts `chrome.storage.local` to `TRUSTED_CONTEXTS` and validates the sender for Jira background messages. It retains the existing `<all_urls>` capture permission because replay and cross-origin recording depend on it; a locked Jira site is enforced by the Jira API client, not by narrowing capture hosts. See [INTERNAL-JIRA.md](INTERNAL-JIRA.md).

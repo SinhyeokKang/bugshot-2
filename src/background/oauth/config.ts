@@ -1,3 +1,4 @@
+import { isJiraApiTokenOnly } from "@/lib/jira-build-policy";
 import { t } from "@/i18n";
 import type { TranslationKey } from "@/i18n/ko";
 import type { PlatformId } from "@/types/platform";
@@ -134,11 +135,11 @@ export const OAUTH_CONFIG = {
 } satisfies Record<OAuthPlatformId, OAuthPlatformConfig>;
 
 export function isConfigured(cfg: OAuthPlatformConfig): boolean {
-  return !!cfg.clientId && (!cfg.needsProxy || !!cfg.proxyUrl);
+  return !(cfg.platform === "jira" && isJiraApiTokenOnly()) && !!cfg.clientId && (!cfg.needsProxy || !!cfg.proxyUrl);
 }
 
 export function assertConfigured(cfg: OAuthPlatformConfig): void {
-  if (!cfg.clientId) {
+  if (!cfg.clientId || (cfg.platform === "jira" && isJiraApiTokenOnly())) {
     throw new OAuthError(t(cfg.notConfiguredClientKey), {
       platform: cfg.platform,
       notConfigured: true,

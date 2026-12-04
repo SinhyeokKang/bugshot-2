@@ -17,8 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
-import { resolveJiraEnvDefaults } from "@/lib/jira-defaults";
+import { jiraEnvDefaults, isJiraApiTokenOnly, isJiraSiteLocked, enforceJiraSite } from "@/lib/jira-build-policy";
 import { useSettingsStore, jiraHostLabel } from "@/store/settings-store";
 import type { JiraAccount } from "@/types/platform";
 import type {
@@ -39,10 +38,7 @@ import { useAutoStart } from "./useAutoStart";
 import { ReconnectConfirmDialog } from "./ReconnectConfirmDialog";
 
 // 빌드 env 기본값. 사내 배포 빌드는 워크스페이스 URL을 고정해 사용자가 틀리게 입력하지 못하게 한다.
-const JIRA_ENV_DEFAULTS = resolveJiraEnvDefaults({
-  siteUrl: import.meta.env.VITE_JIRA_DEFAULT_SITE_URL,
-  lockSiteUrl: import.meta.env.VITE_JIRA_LOCK_SITE_URL,
-});
+const JIRA_ENV_DEFAULTS = jiraEnvDefaults();
 
 export function JiraConnectedBody() {
   const t = useT();
@@ -326,10 +322,17 @@ function ApiKeyDialog({
   const [baseUrl, setBaseUrl] = useState(JIRA_ENV_DEFAULTS.siteUrl ?? "");
   const [email, setEmail] = useState("");
   const [apiToken, setApiToken] = useState("");
-  const [scoped, setScoped] = useState(false);
+  const [scoped, setScoped] = useState(isJiraApiTokenOnly);
   const [showToken, setShowToken] = useState(false);
   const [validating, setValidating] = useState(false);
-  const siteLocked = JIRA_ENV_DEFAULTS.lockSiteUrl;
+  const siteLocked = isJiraSiteLocked();
+
+  useEffect(() => {
+    if (!open) {
+      setApiToken("");
+      setShowToken(false);
+    }
+  }, [open]);
 
   const trimmed: JiraApiKeyAuth = {
     kind: "apiKey",
@@ -356,6 +359,7 @@ function ApiKeyDialog({
     }
     setValidating(true);
     try {
+      enforceJiraSite(trimmed.baseUrl);
       let auth: JiraApiKeyAuth = trimmed;
       if (scoped) {
         // scoped 토큰은 Cloud ID가 있어야 호출된다. 고르면 워크스페이스에서 자동으로 얻는다.
@@ -365,16 +369,20 @@ function ApiKeyDialog({
         });
         auth = { ...trimmed, tokenType: "scoped", cloudId };
       }
-      await sendBg<JiraMyself>({
+      const profile = await sendBg<JiraMyself>({
         type: "jira.myself",
         config: auth,
       });
+      auth = { ...auth, accountId: profile.accountId };
       const next: JiraAccount = {
         platform: "jira",
         connectedAt: Date.now(),
         auth,
+        projectKey: profile.defaultProjectKey,
       };
       setAccount("jira", next);
+      setApiToken("");
+      setShowToken(false);
       onConnected();
       onOpenChange(false);
     } catch (err) {
@@ -385,7 +393,7 @@ function ApiKeyDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (!validating) onOpenChange(next); }}>
       <DialogContent className="w-[90vw] max-w-[800px] gap-5 rounded-3xl p-6 sm:rounded-3xl">
         <DialogHeader>
           <DialogTitle className="text-xl">{t("jira.apiKeyDialog.title")}</DialogTitle>
@@ -459,17 +467,23 @@ function ApiKeyDialog({
           </FieldRow>
 
           <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={scoped}
-              onCheckedChange={(v) => setScoped(v === true)}
-            />
-            {t("jira.scopedToken")}
+            <select
+              aria-label={t("jira.tokenType")}
+              value={scoped ? "scoped" : "unscoped"}
+              disabled={validating}
+              onChange={(e) => setScoped(e.target.value === "scoped")}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            >
+              <option value="scoped">{t("jira.scopedToken")}</option>
+              <option value="unscoped">{t("jira.standardToken")}</option>
+            </select>
           </label>
+          <p className="text-xs text-muted-foreground">{t(scoped ? "jira.scopedTokenHelp" : "jira.standardTokenHelp")}</p>
 
         </div>
 
         <DialogFooter className="flex-row justify-end">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={validating} onClick={() => onOpenChange(false)}>
             {t("common.cancel")}
           </Button>
           <Button onClick={handleValidate} disabled={!canValidate && !validating} aria-disabled={validating} className="relative aria-disabled:cursor-not-allowed">

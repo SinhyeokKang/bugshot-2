@@ -1,3 +1,4 @@
+import { enforceJiraSite, isJiraApiTokenOnly, isJiraSiteLocked } from "@/lib/jira-build-policy";
 import { acquireRequestAuth } from "./lib/authContext";
 import { t } from "@/i18n";
 import { readErrorBody } from "./lib/readErrorBody";
@@ -79,6 +80,7 @@ export function parseTenantCloudId(body: unknown): string | null {
 
 // 워크스페이스 URL에서 Cloud ID를 얻는다. 인증 헤더 없이 호출하므로 자격증명은 나가지 않는다.
 export async function resolveCloudId(baseUrl: string): Promise<string> {
+  enforceJiraSite(baseUrl);
   const base = assertCredentialSafeBase(normalizeBaseUrl(baseUrl), "jira.workspaceUrl");
   const res = await fetch(`${base}/_edge/tenant_info`, {
     method: "GET",
@@ -93,6 +95,7 @@ export async function resolveCloudId(baseUrl: string): Promise<string> {
 }
 
 function resolveUrl(auth: JiraAuth, path: string): string {
+  enforceJiraSite(auth.kind === "apiKey" ? auth.baseUrl : auth.siteUrl);
   if (auth.kind === "apiKey" && auth.tokenType === "scoped") {
     if (!auth.cloudId || !CLOUD_ID_PATTERN.test(auth.cloudId)) {
       throw new Error("Jira Cloud ID is missing or invalid");
@@ -111,6 +114,17 @@ function resolveUrl(auth: JiraAuth, path: string): string {
   return `https://api.atlassian.com/ex/jira/${auth.cloudId}${path}`;
 }
 
+// Cache successful public tenant lookup for this worker lifetime; failures can be retried.
+const lockedTenants = new Map<string, Promise<string>>();
+function lockedCloudId(site: string): Promise<string> {
+  const key = new URL(site).origin;
+  const existing = lockedTenants.get(key);
+  if (existing) return existing;
+  const pending = resolveCloudId(key).catch((error) => { lockedTenants.delete(key); throw error; });
+  lockedTenants.set(key, pending);
+  return pending;
+}
+
 const TOKEN_REFRESH_THRESHOLD_MS = 60_000;
 
 function refreshOnce(auth: JiraOAuthAuth): Promise<JiraOAuthAuth> {
@@ -119,6 +133,13 @@ function refreshOnce(auth: JiraOAuthAuth): Promise<JiraOAuthAuth> {
 
 export async function ensureFreshAuth(auth: JiraAuth): Promise<JiraAuth> {
   auth = await acquireRequestAuth("jira", auth);
+  const site = auth.kind === "apiKey" ? auth.baseUrl : auth.siteUrl;
+  enforceJiraSite(site);
+  if (auth.kind === "oauth" && isJiraApiTokenOnly()) throw new Error(t("oauth.error.notConfiguredClient"));
+  if (isJiraSiteLocked() && (auth.kind === "oauth" || auth.tokenType === "scoped")) {
+    const expected = await lockedCloudId(site);
+    if (auth.cloudId?.toLowerCase() !== expected.toLowerCase()) throw new Error(t("jira.cloudId.error"));
+  }
   if (auth.kind !== "oauth") return auth;
   if (auth.expiresAt - Date.now() > TOKEN_REFRESH_THRESHOLD_MS) return auth;
   return refreshOnce(auth);
@@ -195,6 +216,8 @@ async function doFetch(
   }
   return fetch(resolveUrl(auth, path), {
     ...init,
+    credentials: "omit",
+    redirect: "error",
     headers: { ...headers, ...((init.headers as Record<string, string>) ?? {}) },
   });
 }
