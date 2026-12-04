@@ -98,6 +98,7 @@ export type BgRequest =
   | { type: "oauth.start" }
   | { type: "oauth.available" }
   | { type: "jira.myself"; config: JiraConfigPayload; context?: "candidate" }
+  | { type: "jira.resolveCloudId"; baseUrl: string }
   | { type: "jira.listProjects"; query?: string }
   | { type: "jira.listIssueTypes"; projectKey: string }
   | { type: "jira.listPriorities" }
@@ -113,6 +114,7 @@ export type BgRequest =
       hierarchyLevels?: number[];
     }
   | { type: "jira.sprintFieldMeta"; projectKey: string; issueTypeId: string }
+  | { type: "jira.getRequiredFields"; projectKey: string; issueTypeId: string }
   | { type: "jira.listSprints"; projectKey: string }
   | { type: "jira.getSprint"; sprintId: number }
   | { type: "jira.createIssue"; payload: JiraCreateIssuePayload }

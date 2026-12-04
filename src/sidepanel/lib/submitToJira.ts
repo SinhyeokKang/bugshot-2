@@ -1,3 +1,4 @@
+import type { JiraExtraFieldValue } from "@/types/jira";
 import { safeAttachmentFailure } from "@/lib/attachment-failure";
 import { bindSubmissionFiles, deliveryResults, recordBodySlots, submitCreationRequest, type SubmissionAdapterInput } from "./submissionAdapter";
 import { buildAdfBodyReplacements } from "./attachmentBodyPatch";
@@ -32,6 +33,7 @@ export interface JiraSubmitInput extends SubmissionAdapterInput {
   priorityId?: string;
   parentKey?: string;
   sprintId?: number;
+  extraFields?: JiraExtraFieldValue[];
   relates?: { key: string; label: string }[];
   cc?: { accountId: string; displayName: string }[];
 }
@@ -89,6 +91,7 @@ export async function submitToJira(input: JiraSubmitInput): Promise<NormalizedSu
       priorityId: input.priorityId,
       parentKey: input.parentKey,
       sprintId: input.sprintId,
+      extraFields: input.extraFields,
     },
 
   });

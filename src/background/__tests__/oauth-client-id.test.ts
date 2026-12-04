@@ -103,3 +103,82 @@ describe("Atlassian 토큰 요청 — 프록시 client_id 가드 호환", () => 
     expect(refresh.client_id).toBe(exchange.client_id);
   });
 });
+
+
+describe("explicit direct Jira OAuth", () => {
+  const DIRECT = "https://auth.atlassian.com/oauth/token";
+  const SECRET = "fake-secret-for-test";
+  function direct() {
+    vi.stubEnv("MODE", "internal");
+    vi.stubEnv("VITE_JIRA_AUTH_MODE", "auto");
+    vi.stubEnv("VITE_JIRA_OAUTH_TRANSPORT", "direct");
+    vi.stubEnv("VITE_ATLASSIAN_CLIENT_SECRET", SECRET);
+    vi.stubEnv("VITE_OAUTH_PROXY_URL", "");
+  }
+
+  it("exchanges the authorization code directly without any proxy", async () => {
+    direct();
+    const result = await startOAuthFlow();
+    expect(result).toMatchObject({ accessToken: "at", refreshToken: "rt2" });
+    expect(fetchMock.mock.calls[0][0]).toBe(DIRECT);
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: "omit", redirect: "error", cache: "no-store" });
+    expect(bodyOf(0)).toEqual({ grant_type: "authorization_code", code: "AUTH_CODE", redirect_uri: REDIRECT, client_id: CLIENT_ID, client_secret: SECRET });
+    expect(fetchMock.mock.calls[1][0]).toBe("https://api.atlassian.com/oauth/token/accessible-resources");
+    expect(JSON.stringify(fetchMock.mock.calls[1][1])).not.toContain(SECRET);
+  });
+
+  it("refreshes directly and returns the rotated refresh token", async () => {
+    direct();
+    const auth = createAuthCandidate({
+      kind: "oauth", cloudId: "site-1", siteUrl: "https://company.atlassian.net",
+      email: "qa@example.com", accessToken: "old", refreshToken: "rt", expiresAt: 0,
+    }).current as JiraOAuthAuth;
+    const result = await refreshOAuthToken(auth);
+    expect(fetchMock.mock.calls[0][0]).toBe(DIRECT);
+    expect(bodyOf(0)).toEqual({ grant_type: "refresh_token", refresh_token: "rt", client_id: CLIENT_ID, client_secret: SECRET });
+    expect(result).toMatchObject({ accessToken: "at", refreshToken: "rt2" });
+  });
+
+  it("fails closed when the direct credential is missing", async () => {
+    direct();
+    vi.stubEnv("VITE_ATLASSIAN_CLIENT_SECRET", "");
+    await expect(startOAuthFlow()).rejects.toMatchObject({ notConfigured: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not enable direct exchange in an ordinary build", async () => {
+    direct();
+    vi.stubEnv("MODE", "test");
+    vi.stubEnv("VITE_OAUTH_PROXY_URL", PROXY);
+    await startOAuthFlow();
+    expect(fetchMock.mock.calls[0][0]).toBe(PROXY + "/token");
+    expect(bodyOf(0)).not.toHaveProperty("client_secret");
+  });
+
+  it("rejects a wrong callback origin before exchanging a code", async () => {
+    direct();
+    vi.stubGlobal("chrome", { identity: {
+      getRedirectURL: () => REDIRECT,
+      launchWebAuthFlow: async ({ url }: { url: string }) =>
+        "https://other.chromiumapp.org/?code=AUTH_CODE&state=" + new URL(url).searchParams.get("state"),
+    } });
+    await expect(startOAuthFlow()).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never exposes direct token endpoint error bodies", async () => {
+    direct();
+    fetchMock.mockResolvedValueOnce(new Response(SECRET, { status: 400 }));
+    const err = await startOAuthFlow().catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).not.toContain(SECRET);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects malformed successful token responses before querying sites", async () => {
+    direct();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "at" }), { status: 200 }));
+    await expect(startOAuthFlow()).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

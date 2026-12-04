@@ -4,6 +4,11 @@ export interface JiraApiKeyAuth {
   baseUrl: string;
   email: string;
   apiToken: string;
+  // Verified Jira identity, optional for existing saved accounts.
+  accountId?: string;
+  // scoped 토큰은 api.atlassian.com/ex/jira/{cloudId}로만 호출한다. 없으면(구버전 저장값 포함) unscoped.
+  tokenType?: "scoped" | "unscoped";
+  cloudId?: string;
 }
 
 export interface JiraOAuthAuth {
@@ -25,6 +30,7 @@ export interface JiraMyself {
   accountId: string;
   emailAddress: string;
   displayName: string;
+  defaultProjectKey?: string;
   avatarUrls?: Record<string, string>;
 }
 
@@ -109,7 +115,33 @@ export interface JiraCreateIssuePayload {
   // fieldId·isArray는 싣지 않는다 — 다이얼로그를 연 뒤 이슈타입이 바뀌면 stale해지므로
   // background가 제출 시점에 다시 해석한다(design A1).
   sprintId?: number;
+  // 프로젝트·이슈타입별 필수 사용자 필드(Customer 등). 값은 사이드패널이 고른 문자열이고
+  // 페이로드 모양은 background의 toJiraFieldValue가 만든다.
+  extraFields?: JiraExtraFieldValue[];
 }
+
+export interface JiraExtraFieldValue {
+  fieldId: string;
+  kind: JiraExtraFieldKind;
+  value: string;
+}
+
+export type JiraExtraFieldKind = "text" | "number" | "option" | "optionArray";
+
+export interface JiraRequiredField {
+  fieldId: string;
+  name: string;
+  kind: JiraExtraFieldKind;
+  allowedValues?: { id: string; name: string }[];
+}
+
+export interface JiraRequiredFields {
+  fields: JiraRequiredField[];
+  // 지원하지 않는 타입의 필수 필드 이름. 채울 방법이 없어 제출은 Jira가 거부하므로 사용자에게
+  // 이름을 보여야 "왜 안 되는지"를 알 수 있다.
+  unsupported: string[];
+}
+
 
 export interface JiraCreateIssueResult {
   id: string;

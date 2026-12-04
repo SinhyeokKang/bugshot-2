@@ -2,6 +2,7 @@ import { defineManifest } from "@crxjs/vite-plugin";
 import pkg from "./package.json" with { type: "json" };
 
 const isStoreBuild = process.env.BUGSHOT_STORE_BUILD === "1";
+const INTERNAL_KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxyslh/u2vHDbjt/lAUaa64k+NfG28lOSYUgXLpLzL1jevQBRpqEiHLl+loBBez/b339zweFJbED0XHYPK1WeTx8M7p88acQRU3h7kCpGrJZVoiAzxiiZfPG3PwtWl0XS+ZTftGwJY1dPJZmThea1OrVgfEmJo/e1L1f8QzKAyMCsfup/nvKUHxszkeO2hhNvUFekYPHUwMDzchm70sqT9YfuLPmXZmak1VgyeUbvH/JF2i1DSKImhxwOBRIiB+e+VU7M44vf2eZPU1pxPOnJQqm/PhWtyfd3AazbB0Xp/sI1s0S2jFJKJvnds/RpHTKbmtEhdHdu2D/WHFWlfq1yXQIDAQAB";
 const DEV_KEY =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAze+ul+m82KNOush/KW9VlfyEM4SBd0ekf4XqAwRcYLXNnxmtdQyvEEM4U7Ae93NSuSR1dQPBbwS/v98WuWSisw6IA5jJtqHd/J07LuuQIooVra7wOFb9NriipLFPlWgEWuxrRO3xIdQYilVK5ACFpEFDe4m1XF2iUD1VOSCJsRITtd5e/9rZkYu4uyMvFMSbfdJDDCNR+MtKTL3I5dnkMg7iWDF/5Sd0jCCDEw+mIuOtbbzQ0SqOQnLmTC+VwIdg8/rTuU21eAmMrJyen4lsRGqTTMuiqnPmIhZh0bu8s1d+H7wZ8V7gYOr5Fwru8QopnW2TTms5OXnQUlwA0ndXCQIDAQAB";
 export default defineManifest({
@@ -12,7 +13,7 @@ export default defineManifest({
   version: pkg.version,
   default_locale: "en",
   minimum_chrome_version: "116",
-  ...(isStoreBuild ? {} : { key: DEV_KEY }),
+  ...(isStoreBuild ? {} : { key: process.env.BUGSHOT_INTERNAL_BUILD === "1" ? INTERNAL_KEY : DEV_KEY }),
   icons: {
     16: "src/assets/icons/icon-16.png",
     32: "src/assets/icons/icon-32.png",

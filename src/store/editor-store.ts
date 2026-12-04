@@ -11,6 +11,7 @@ import type { NetworkLog } from "@/types/network";
 import type { ConsoleLog } from "@/types/console";
 import type { ActionLog } from "@/types/action";
 import type { PlatformId } from "@/types/platform";
+import type { JiraExtraFieldValue } from "@/types/jira";
 import type { EnvironmentRow } from "@/types/environment";
 import type { AttachmentResult, UserAttachmentMeta } from "@/types/attachment";
 import { onBlobSaveFailed } from "@/lib/app-events";
@@ -160,6 +161,8 @@ export interface EditorIssueFields {
   sprintName?: string;
   relates?: { key: string; label: string }[];
   cc?: { accountId: string; displayName: string }[];
+  // 이슈타입별 필수 사용자 필드(Customer 등). 이슈타입·프로젝트가 바뀌면 비운다.
+  jiraExtraFields?: JiraExtraFieldValue[];
 }
 
 export interface EditorState {

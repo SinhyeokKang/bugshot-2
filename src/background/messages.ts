@@ -1,3 +1,4 @@
+import { jiraDefaultProjectKey } from "@/lib/jira-build-policy";
 import { createAuthCandidate } from "./lib/authContext";
 import type { JiraCandidateProfile } from "@/types/messages";
 import { safeAttachmentFailure } from "@/lib/attachment-failure";
@@ -22,6 +23,7 @@ import {
   getIssueTypes,
   getMyself,
   getPriorities,
+  getRequiredFields,
   getSprint,
   getSprintFieldMeta,
   getTransitions as getJiraTransitions,
@@ -36,6 +38,8 @@ import {
   updateIssueDescription,
   uploadAttachment,
   ensureFreshAuth,
+  resolveCloudId,
+  jiraFetch,
 } from "./jira-api";
 import {
   createIssue as createGithubIssue,
@@ -268,8 +272,20 @@ export async function handleMessage(
           return { profile, auth: candidate.current };
         });
       }
-      return getMyself(message.config);
+      const profile = await getMyself(message.config);
+      const key = jiraDefaultProjectKey();
+      if (message.config.kind === "apiKey" && key) {
+        // A default is a convenience only: never select a project the user cannot access.
+        try {
+          const project = await jiraFetch<{ key: string }>(message.config, `/rest/api/3/project/${encodeURIComponent(key)}`);
+          if (project.key === key) return { ...profile, defaultProjectKey: project.key };
+        } catch { /* Keep manual project selection available. */ }
+      }
+      return profile;
     }
+
+    case "jira.resolveCloudId":
+      return { cloudId: await resolveCloudId(message.baseUrl) };
 
     case "jira.listProjects":
       return searchProjects(await loadAuth(), message.query);
@@ -307,6 +323,10 @@ export async function handleMessage(
         message.issueTypeId,
         false,
       );
+
+    case "jira.getRequiredFields":
+      // 401을 만료로 보고 갱신·재시도하지 않는다 — sprintFieldMeta와 같은 이유(드롭다운 열기만으로 나가는 read).
+      return getRequiredFields(await loadAuth(), message.projectKey, message.issueTypeId, false);
 
     case "jira.listSprints":
       return listSprints(await loadAuth(), message.projectKey);

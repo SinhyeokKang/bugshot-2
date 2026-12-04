@@ -73,8 +73,51 @@ jobs:
       - name: Pre-arm chunk shape
         run: node scripts/check-prearm-chunk.mjs dist
 
+  internal-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Configure internal build (fake site only)
+        run: |
+          cp .env.internal.example .env.internal.local
+          printf '\nVITE_JIRA_DEFAULT_SITE_URL=https://company.invalid\nVITE_JIRA_DEFAULT_PROJECT_KEY=QA\n' >> .env.internal.local
+      - name: Build internal extension
+        run: pnpm build:internal
+        env:
+          VITE_ATLASSIAN_CLIENT_ID: inherited-oauth-client
+          VITE_OAUTH_PROXY_URL: https://inherited.invalid
+          VITE_POSTHOG_KEY: inherited-analytics-key
+      - run: node scripts/check-prearm-chunk.mjs dist
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Internal browser smoke test
+        env:
+          BUGSHOT_INTERNAL_SMOKE: "1"
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" pnpm test:e2e internal-build.spec.ts
+
+      - name: Build internal dual-auth extension (dummy credentials only)
+        env:
+          VITE_JIRA_AUTH_MODE: auto
+          VITE_JIRA_OAUTH_TRANSPORT: direct
+          VITE_ATLASSIAN_CLIENT_ID: fake-ci-atlassian-client
+          ATLASSIAN_CLIENT_SECRET: fake-ci-atlassian-secret
+          VITE_OAUTH_PROXY_URL: ""
+        run: pnpm build:internal
+      - run: node scripts/check-prearm-chunk.mjs dist
+      - name: Dual-auth internal browser smoke test
+        env:
+          BUGSHOT_INTERNAL_SMOKE: "1"
+          BUGSHOT_INTERNAL_EXPECT_OAUTH: "1"
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" pnpm test:e2e internal-build.spec.ts
+
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # ubuntu-latest(26.04)에서 Playwright chromium 설치가 미지원이라 고정
     # 샤드당 테스트 ~3분 + 셋업 ~2분. 걸리면 hard kill이라 후속 artifact 업로드가
     # 안 돌 수 있으니 넉넉히 잡는다.
     timeout-minutes: 30

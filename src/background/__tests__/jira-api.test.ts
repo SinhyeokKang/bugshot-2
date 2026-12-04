@@ -1259,3 +1259,51 @@ describe("jira REST 엔드포인트", () => {
     });
   });
 });
+
+describe("createIssue — 필수 사용자 필드 주입", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const BASE = { projectKey: "WEB", summary: "제목", description: ADF, issueTypeId: "10001" };
+  const CREATED: Route = {
+    match: /\/rest\/api\/3\/issue$/,
+    body: { id: "1", key: "WEB-1", self: "https://x/rest/api/3/issue/1" },
+  };
+
+  function createBody(f: ReturnType<typeof mockFetchByUrl>) {
+    const call = f.mock.calls.find((c) => /\/rest\/api\/3\/issue$/.test(String(c[0])));
+    return JSON.parse(String((call?.[1] as RequestInit).body));
+  }
+
+  it("extraFields를 종류별 모양으로 싣고 빈 값은 건너뛴다", async () => {
+    const f = mockFetchByUrl([CREATED]);
+
+    await createIssue(OAUTH_AUTH, {
+      ...BASE,
+      extraFields: [
+        { fieldId: "customfield_7", kind: "option", value: "10" },
+        { fieldId: "customfield_8", kind: "text", value: "  " },
+        { fieldId: "customfield_9", kind: "optionArray", value: "20" },
+      ],
+    });
+
+    const fields = createBody(f).fields;
+    expect(fields.customfield_7).toEqual({ id: "10" });
+    expect(fields).not.toHaveProperty("customfield_8");
+    expect(fields.customfield_9).toEqual([{ id: "20" }]);
+  });
+
+  it("extraFields가 없으면 fields 키 집합이 기준선과 같다", async () => {
+    const f = mockFetchByUrl([CREATED]);
+
+    await createIssue(OAUTH_AUTH, BASE);
+
+    expect(Object.keys(createBody(f).fields).sort()).toEqual([
+      "description",
+      "issuetype",
+      "project",
+      "summary",
+    ]);
+  });
+});

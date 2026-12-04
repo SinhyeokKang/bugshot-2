@@ -12,6 +12,7 @@ import { EpicField } from "./EpicField";
 import { IssueTypeField } from "./IssueTypeField";
 import { PriorityField } from "./PriorityField";
 import { ProjectField } from "./ProjectField";
+import { RequiredFields } from "./RequiredFields";
 import { RelatesField } from "./RelatesField";
 import { SprintField } from "./SprintField";
 import { resolveEpicParentConflict } from "./resolve-epic-parent";
@@ -55,7 +56,7 @@ export function JiraIssueFields({
     (id: string, name?: string, hierarchyLevel?: number) => {
       const epic = hierarchyLevel != null && hierarchyLevel >= 1;
       setIsEpicType(epic);
-      const patch: Partial<EditorIssueFields> = { issueTypeId: id, issueTypeName: name };
+      const patch: Partial<EditorIssueFields> = { issueTypeId: id, issueTypeName: name, jiraExtraFields: undefined };
       if (epic) {
         const conflict = resolveEpicParentConflict(fields, hierarchyLevel);
         if (conflict) Object.assign(patch, conflict);
@@ -236,6 +237,12 @@ export function JiraIssueFields({
       <FieldRow label={t("field.cc.label")}>
         <CcField value={fields.cc ?? []} onChange={(cc) => onChange({ cc })} />
       </FieldRow>
+      <RequiredFields
+        projectKey={projectKey}
+        issueTypeId={fields.issueTypeId}
+        values={fields.jiraExtraFields}
+        onChange={(jiraExtraFields) => onChange({ jiraExtraFields })}
+      />
     </div>
   );
 }

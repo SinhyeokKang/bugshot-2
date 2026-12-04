@@ -1,3 +1,4 @@
+import { enforceJiraSite, isJiraApiTokenOnly, isJiraSiteLocked } from "@/lib/jira-build-policy";
 import { acquireRequestAuth } from "./lib/authContext";
 import { t } from "@/i18n";
 import { readErrorBody } from "./lib/readErrorBody";
@@ -17,7 +18,7 @@ import type {
   JiraTransition,
   JiraUser,
 } from "@/types/jira";
-import type { JiraAdfDoc } from "@/types/jira";
+import type { JiraAdfDoc, JiraExtraFieldKind, JiraRequiredField, JiraRequiredFields } from "@/types/jira";
 import type { JiraOAuthAuth } from "@/types/jira";
 import { OAuthError, refreshOAuthToken } from "./oauth";
 import { inRefreshLane } from "./lib/connectLane";
@@ -66,7 +67,41 @@ function authHeader(auth: JiraAuth): string {
   return `Bearer ${auth.accessToken}`;
 }
 
+// Atlassian Cloud ID는 UUID다. 경로에 그대로 박히므로 형태가 아니면 거부한다(경로 주입 방지).
+const CLOUD_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseTenantCloudId(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  const id = (body as { cloudId?: unknown }).cloudId;
+  if (typeof id !== "string") return null;
+  const trimmed = id.trim();
+  return CLOUD_ID_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+// 워크스페이스 URL에서 Cloud ID를 얻는다. 인증 헤더 없이 호출하므로 자격증명은 나가지 않는다.
+export async function resolveCloudId(baseUrl: string): Promise<string> {
+  enforceJiraSite(baseUrl);
+  const base = assertCredentialSafeBase(normalizeBaseUrl(baseUrl), "jira.workspaceUrl");
+  const res = await fetch(`${base}/_edge/tenant_info`, {
+    method: "GET",
+    credentials: "omit",
+    redirect: "error",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new JiraError(res.status, messageForJiraStatus(res.status));
+  const cloudId = parseTenantCloudId(await res.json().catch(() => null));
+  if (!cloudId) throw new Error(t("jira.cloudId.error"));
+  return cloudId;
+}
+
 function resolveUrl(auth: JiraAuth, path: string): string {
+  enforceJiraSite(auth.kind === "apiKey" ? auth.baseUrl : auth.siteUrl);
+  if (auth.kind === "apiKey" && auth.tokenType === "scoped") {
+    if (!auth.cloudId || !CLOUD_ID_PATTERN.test(auth.cloudId)) {
+      throw new Error("Jira Cloud ID is missing or invalid");
+    }
+    return `https://api.atlassian.com/ex/jira/${auth.cloudId}${path}`;
+  }
   if (auth.kind === "apiKey") {
     // baseUrl은 사용자가 자유 입력한다. Basic 헤더가 실려 나가므로 평문 http를 여기서 끊는다
     // — 폼 가드는 안내용이고, 저장된 설정으로 도는 요청은 이 관문만 지난다.
@@ -79,6 +114,17 @@ function resolveUrl(auth: JiraAuth, path: string): string {
   return `https://api.atlassian.com/ex/jira/${auth.cloudId}${path}`;
 }
 
+// Cache successful public tenant lookup for this worker lifetime; failures can be retried.
+const lockedTenants = new Map<string, Promise<string>>();
+function lockedCloudId(site: string): Promise<string> {
+  const key = new URL(site).origin;
+  const existing = lockedTenants.get(key);
+  if (existing) return existing;
+  const pending = resolveCloudId(key).catch((error) => { lockedTenants.delete(key); throw error; });
+  lockedTenants.set(key, pending);
+  return pending;
+}
+
 const TOKEN_REFRESH_THRESHOLD_MS = 60_000;
 
 function refreshOnce(auth: JiraOAuthAuth): Promise<JiraOAuthAuth> {
@@ -87,6 +133,13 @@ function refreshOnce(auth: JiraOAuthAuth): Promise<JiraOAuthAuth> {
 
 export async function ensureFreshAuth(auth: JiraAuth): Promise<JiraAuth> {
   auth = await acquireRequestAuth("jira", auth);
+  const site = auth.kind === "apiKey" ? auth.baseUrl : auth.siteUrl;
+  enforceJiraSite(site);
+  if (auth.kind === "oauth" && isJiraApiTokenOnly()) throw new Error(t("oauth.error.notConfiguredClient"));
+  if (isJiraSiteLocked() && (auth.kind === "oauth" || auth.tokenType === "scoped")) {
+    const expected = await lockedCloudId(site);
+    if (auth.cloudId?.toLowerCase() !== expected.toLowerCase()) throw new Error(t("jira.cloudId.error"));
+  }
   if (auth.kind !== "oauth") return auth;
   if (auth.expiresAt - Date.now() > TOKEN_REFRESH_THRESHOLD_MS) return auth;
   return refreshOnce(auth);
@@ -163,6 +216,8 @@ async function doFetch(
   }
   return fetch(resolveUrl(auth, path), {
     ...init,
+    credentials: "omit",
+    redirect: "error",
     headers: { ...headers, ...((init.headers as Record<string, string>) ?? {}) },
   });
 }
@@ -271,9 +326,93 @@ interface CreateMetaFieldsResponse {
   fields?: {
     fieldId: string;
     name?: string;
-    schema?: { type?: string; custom?: string };
+    required?: boolean;
+    schema?: { type?: string; custom?: string; items?: string; system?: string };
+    allowedValues?: { id: string; name?: string; value?: string }[];
   }[];
   total?: number;
+}
+
+// 표준 필드는 제출 경로가 이미 채우거나(project·summary·issuetype·description) 전용 UI가
+// 채운다(assignee·priority·parent). sprint는 pickSprintField 경로가 맡는다. 여기서 다시 요구하면
+// 같은 필드를 두 번 보내거나 사용자가 두 번 고르게 된다.
+const REQUIRED_FIELD_SKIP = new Set([
+  "project",
+  "issuetype",
+  "summary",
+  "description",
+  "reporter",
+  "assignee",
+  "priority",
+  "parent",
+]);
+
+function kindOf(schema: { type?: string; items?: string } | undefined): JiraExtraFieldKind | null {
+  switch (schema?.type) {
+    case "string":
+      return "text";
+    case "number":
+      return "number";
+    case "option":
+      return "option";
+    case "array":
+      return schema.items === "option" ? "optionArray" : null;
+    default:
+      return null;
+  }
+}
+
+export function pickRequiredFields(res: CreateMetaFieldsResponse): JiraRequiredFields {
+  const out: JiraRequiredFields = { fields: [], unsupported: [] };
+  for (const f of res.fields ?? []) {
+    if (!f.required) continue;
+    if (REQUIRED_FIELD_SKIP.has(f.fieldId)) continue;
+    if (f.schema?.custom === SPRINT_SCHEMA) continue;
+    const name = f.name ?? f.fieldId;
+    const kind = kindOf(f.schema);
+    if (!kind) {
+      out.unsupported.push(name);
+      continue;
+    }
+    const entry: JiraRequiredField = { fieldId: f.fieldId, name, kind };
+    if (kind === "option" || kind === "optionArray") {
+      entry.allowedValues = (f.allowedValues ?? []).map((v) => ({
+        id: String(v.id),
+        name: v.name ?? v.value ?? String(v.id),
+      }));
+    }
+    out.fields.push(entry);
+  }
+  return out;
+}
+
+// 사이드패널이 고른 값(문자열)을 필드 종류에 맞는 Jira 페이로드 모양으로 바꾼다.
+export function toJiraFieldValue(kind: JiraExtraFieldKind, value: string): unknown {
+  switch (kind) {
+    case "text":
+      return value;
+    case "number":
+      return Number(value);
+    case "option":
+      return { id: value };
+    case "optionArray":
+      return [{ id: value }];
+  }
+}
+
+export async function getRequiredFields(
+  auth: JiraAuth,
+  projectKey: string,
+  issueTypeId: string,
+  retryOn401: boolean,
+): Promise<JiraRequiredFields> {
+  const res = await jiraFetch<CreateMetaFieldsResponse>(
+    auth,
+    `/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes/${encodeURIComponent(issueTypeId)}?maxResults=200`,
+    {},
+    retryOn401,
+  );
+  return pickRequiredFields(res);
 }
 
 export function pickSprintField(
@@ -435,6 +574,11 @@ export async function createIssue(
   }
   if (payload.parentKey) {
     fields.parent = { key: payload.parentKey };
+  }
+  for (const extra of payload.extraFields ?? []) {
+    // 빈 값은 보내지 않는다 — 필수 여부 판정은 Jira가 하고, 빈 문자열을 싣으면 거부 사유가 흐려진다.
+    if (!extra.value.trim()) continue;
+    fields[extra.fieldId] = toJiraFieldValue(extra.kind, extra.value);
   }
   if (payload.sprintId != null) {
     // .catch가 없으면 createmeta의 429/5xx가 create 요청 자체를 막아 스프린트를 고른 제출만

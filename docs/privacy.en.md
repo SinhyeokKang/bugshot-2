@@ -13,7 +13,7 @@ BugShot (the "extension") values your privacy and collects and processes only th
 | Information | When collected | Purpose |
 |---|---|---|
 | Jira credentials (API token or OAuth token), site URL | When configuring the Jira integration | Creating and attaching to issues |
-| Jira user email | When verifying the integration | Displaying integration status |
+| Jira user email, account ID | When verifying the integration | Displaying integration status and identifying the same account on reconnect |
 | GitHub credentials (PAT or OAuth token) | When configuring the GitHub integration | Creating issues and uploading files |
 | GitHub user ID | When verifying the integration | Displaying integration status |
 | Linear credentials (API key or OAuth token) | When configuring the Linear integration | Creating and attaching to issues |
@@ -241,3 +241,11 @@ If this policy changes, we will provide notice through this page.
 ## 8. Contact
 
 Privacy inquiries: ox501501@gmail.com
+
+
+### Internal Jira API-token build
+
+For scoped Jira API tokens the extension first requests `/_edge/tenant_info` from the selected Jira site without credentials or cookies and refuses redirects. The returned Cloud ID routes API requests (including attachments) directly through `api.atlassian.com/ex/jira/{cloudId}`. When configured, a default project is checked through Jira before selection. The internal build disables analytics, defaults to API-token-only authentication, and restricts local storage access to trusted extension contexts; credentials are stored locally, not in an encrypted vault. No capture data is sent to the OAuth proxy. The extension still requires its existing capture permissions.
+
+
+An explicitly enabled internal direct OAuth proof of concept sends the authorization code, client ID, bundled client secret and refresh requests directly to `https://auth.atlassian.com/oauth/token`, not to the OAuth proxy. The embedded client secret is extractable from the extension files; this mode is not intended for unapproved distribution. API token authentication remains available.
